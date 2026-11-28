@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, router } from '@inertiajs/vue3';
 import {
     Heart,
@@ -275,7 +276,7 @@ function fmtPosted(value: string | undefined): string {
     <Head title="Inspiration" />
 
     <div class="relative flex min-h-0 flex-1 flex-col">
-        <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.07),_transparent_55%),linear-gradient(180deg,_rgba(248,250,252,0.9)_0%,_transparent_28%)]" />
+        <div class="pointer-events-none absolute inset-0 dark:hidden bg-[radial-gradient(ellipse_at_top,_rgba(14,165,233,0.07),_transparent_55%),linear-gradient(180deg,_rgba(248,250,252,0.9)_0%,_transparent_28%)]" />
 
         <div class="relative flex flex-col gap-5 p-4 sm:p-6">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -289,28 +290,28 @@ function fmtPosted(value: string | undefined): string {
             <!-- Stats -->
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <div class="rounded-2xl border border-border/80 bg-card/90 p-4 shadow-sm backdrop-blur-sm">
-                    <div class="mb-2 flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600">
+                    <div class="mb-2 flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 dark:bg-sky-950/50 text-sky-600">
                         <Bookmark class="h-4 w-4" />
                     </div>
                     <p class="text-xs font-medium text-muted-foreground">Saved posts</p>
                     <p class="mt-0.5 text-2xl font-semibold tracking-tight">{{ stats.total_posts.toLocaleString() }}</p>
                 </div>
-                <div class="rounded-2xl border border-rose-100/80 bg-gradient-to-br from-rose-50/80 to-card p-4 shadow-sm">
+                <div class="rounded-2xl border border-rose-100/80 dark:border-rose-900/50 bg-gradient-to-br from-rose-50/80 dark:from-rose-950/30 to-card p-4 shadow-sm">
                     <div class="mb-2 flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-red-500 text-white shadow-sm shadow-rose-500/25">
                         <Heart class="h-4 w-4" fill="currentColor" />
                     </div>
                     <p class="text-xs font-medium text-muted-foreground">Favorites</p>
-                    <p class="mt-0.5 text-2xl font-semibold tracking-tight text-rose-700">{{ stats.favorites.toLocaleString() }}</p>
+                    <p class="mt-0.5 text-2xl font-semibold tracking-tight text-rose-700 dark:text-rose-300">{{ stats.favorites.toLocaleString() }}</p>
                 </div>
                 <div class="rounded-2xl border border-border/80 bg-card/90 p-4 shadow-sm backdrop-blur-sm">
-                    <div class="mb-2 flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                    <div class="mb-2 flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 dark:bg-amber-950/50 text-amber-600">
                         <Flame class="h-4 w-4" />
                     </div>
                     <p class="text-xs font-medium text-muted-foreground">Viral (500+)</p>
                     <p class="mt-0.5 text-2xl font-semibold tracking-tight">{{ stats.viral_posts.toLocaleString() }}</p>
                 </div>
                 <div class="rounded-2xl border border-border/80 bg-card/90 p-4 shadow-sm backdrop-blur-sm">
-                    <div class="mb-2 flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600">
+                    <div class="mb-2 flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600">
                         <BarChart3 class="h-4 w-4" />
                     </div>
                     <p class="text-xs font-medium text-muted-foreground">Avg engagement</p>
@@ -319,7 +320,7 @@ function fmtPosted(value: string | undefined): string {
             </div>
 
             <!-- Fetch panel -->
-            <div class="overflow-hidden rounded-2xl border border-sky-200/60 bg-gradient-to-br from-sky-50/90 via-card to-card p-4 shadow-sm sm:p-5">
+            <div class="overflow-hidden rounded-2xl border border-sky-200/60 dark:border-sky-900/50 bg-gradient-to-br from-sky-50/90 dark:from-sky-950/30 via-card to-card p-4 shadow-sm sm:p-5">
                 <div class="mb-3 flex items-center gap-2.5">
                     <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white shadow-sm shadow-sky-500/20">
                         <Sparkles class="h-4 w-4" />
@@ -332,7 +333,7 @@ function fmtPosted(value: string | undefined): string {
                     </div>
                 </div>
                 <div v-if="!rapidConfigured" class="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800/40 dark:bg-amber-900/30 dark:text-amber-300">
-                    Discovery API key is not configured. Add <code class="rounded bg-amber-100 px-1 dark:bg-amber-900/50">RAPIDAPI_KEY</code> to your <code>.env</code> to enable fetching.
+                    Post discovery isn't available right now. Please contact support.
                 </div>
                 <div class="flex flex-wrap items-end gap-3">
                     <label class="min-w-[220px] flex-1 text-sm">
@@ -341,21 +342,21 @@ function fmtPosted(value: string | undefined): string {
                             v-model="keyword"
                             type="text"
                             placeholder="e.g. cold outreach, AI sales"
-                            class="w-full rounded-xl border border-border bg-white/90 px-3 py-2.5 text-sm outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-500/15"
+                            class="w-full rounded-xl border border-border bg-white/90 dark:bg-card px-3 py-2.5 text-sm outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-500/15"
                             @keyup.enter="runFetch"
                         />
                     </label>
                     <label class="text-sm">
                         <span class="mb-1.5 block text-xs font-medium text-muted-foreground">Posted</span>
-                        <select
+                        <AppSelect
                             v-model="datePosted"
-                            class="rounded-xl border border-border bg-white/90 px-3 py-2.5 text-sm outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-500/15"
+                            class="rounded-xl border border-border bg-white/90 dark:bg-card px-3 py-2.5 text-sm outline-none transition focus:border-sky-400 focus:ring-2 focus:ring-sky-500/15"
                         >
                             <option>Past 24 hours</option>
                             <option>Past week</option>
                             <option>Past month</option>
                             <option>Past year</option>
-                        </select>
+                        </AppSelect>
                     </label>
                     <button
                         type="button"
@@ -384,14 +385,14 @@ function fmtPosted(value: string | undefined): string {
                         @keyup.enter="applyFilters"
                     />
                 </div>
-                <select
+                <AppSelect
                     v-model="category"
                     class="rounded-xl border border-border bg-card px-3 py-2.5 text-sm shadow-sm outline-none focus:border-primary"
                     @change="applyFilters"
                 >
                     <option value="">All categories</option>
                     <option v-for="c in categories" :key="c" :value="c">{{ c }}</option>
-                </select>
+                </AppSelect>
                 <ToggleField
                     v-model="favoriteOnly"
                     class="rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm"
@@ -412,7 +413,7 @@ function fmtPosted(value: string | undefined): string {
                     v-if="selectedCount > 0"
                     type="button"
                     :disabled="bulkBusy"
-                    class="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700 transition hover:bg-rose-100 disabled:opacity-60"
+                    class="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm font-medium text-rose-700 dark:text-rose-300 transition hover:bg-rose-100 disabled:opacity-60"
                     @click="deleteSelected"
                 >
                     <Loader2 v-if="bulkBusy" class="h-4 w-4 animate-spin" />
@@ -424,9 +425,9 @@ function fmtPosted(value: string | undefined): string {
             <!-- Empty -->
             <div
                 v-if="posts.data.length === 0"
-                class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card/50 p-14 text-center"
+                class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-2xl p-14 text-center"
             >
-                <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-50 text-sky-500">
+                <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-50 dark:bg-sky-950/50 text-sky-500">
                     <Lightbulb class="h-7 w-7" />
                 </div>
                 <p class="text-base font-semibold">Your library is empty</p>
@@ -446,10 +447,10 @@ function fmtPosted(value: string | undefined): string {
                         selected.has(post.id) ? 'ring-2 ring-sky-400/70' : '',
                     ]"
                 >
-                    <div class="flex items-start gap-3 border-b border-border/60 bg-gradient-to-r from-slate-50/80 to-transparent px-4 py-3.5">
+                    <div class="flex items-start gap-3 border-b border-border/60 bg-gradient-to-r from-slate-50/80 dark:from-muted/40 to-transparent px-4 py-3.5">
                         <button
                             type="button"
-                            class="mt-0.5 shrink-0 rounded-md p-0.5 transition hover:bg-white/80"
+                            class="mt-0.5 shrink-0 rounded-md p-0.5 transition hover:bg-white/80 dark:hover:bg-muted"
                             :title="selected.has(post.id) ? 'Deselect' : 'Select'"
                             @click="toggleSelect(post.id)"
                         >
@@ -471,13 +472,13 @@ function fmtPosted(value: string | undefined): string {
                             <div class="mt-1.5 flex flex-wrap items-center gap-1.5">
                                 <span
                                     v-if="post.category"
-                                    class="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600"
+                                    class="rounded-md bg-slate-100 dark:bg-background px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300"
                                 >
                                     {{ post.category }}
                                 </span>
                                 <span
                                     v-if="post.meta?.posted"
-                                    class="rounded-md bg-white/80 px-1.5 py-0.5 text-[10px] text-muted-foreground ring-1 ring-border/60"
+                                    class="rounded-md bg-white/80 dark:bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground ring-1 ring-border/60"
                                 >
                                     {{ fmtPosted(post.meta.posted) }}
                                 </span>
@@ -501,19 +502,19 @@ function fmtPosted(value: string | undefined): string {
                         </p>
 
                         <div class="mb-3 grid grid-cols-4 gap-1.5">
-                            <div class="rounded-lg bg-slate-50 px-2 py-1.5 text-center">
+                            <div class="rounded-lg bg-slate-50 dark:bg-muted px-2 py-1.5 text-center">
                                 <ThumbsUp class="mx-auto h-3.5 w-3.5 text-slate-400" />
                                 <p class="mt-0.5 text-[11px] font-semibold tabular-nums text-slate-700">{{ fmt(post.meta?.likes) }}</p>
                             </div>
-                            <div class="rounded-lg bg-slate-50 px-2 py-1.5 text-center">
+                            <div class="rounded-lg bg-slate-50 dark:bg-muted px-2 py-1.5 text-center">
                                 <MessageCircle class="mx-auto h-3.5 w-3.5 text-slate-400" />
                                 <p class="mt-0.5 text-[11px] font-semibold tabular-nums text-slate-700">{{ fmt(post.meta?.comments) }}</p>
                             </div>
-                            <div class="rounded-lg bg-slate-50 px-2 py-1.5 text-center">
+                            <div class="rounded-lg bg-slate-50 dark:bg-muted px-2 py-1.5 text-center">
                                 <Share2 class="mx-auto h-3.5 w-3.5 text-slate-400" />
                                 <p class="mt-0.5 text-[11px] font-semibold tabular-nums text-slate-700">{{ fmt(post.meta?.shares) }}</p>
                             </div>
-                            <div class="rounded-lg bg-sky-50 px-2 py-1.5 text-center">
+                            <div class="rounded-lg bg-sky-50 dark:bg-sky-950/50 px-2 py-1.5 text-center">
                                 <TrendingUp class="mx-auto h-3.5 w-3.5 text-sky-500" />
                                 <p class="mt-0.5 text-[11px] font-semibold tabular-nums text-sky-700">{{ fmt(post.engagement) }}</p>
                             </div>
@@ -521,7 +522,7 @@ function fmtPosted(value: string | undefined): string {
 
                         <div
                             v-if="remixResult && remixResult.id === post.id"
-                            class="mb-3 rounded-xl border border-sky-200/70 bg-gradient-to-br from-sky-50 to-white p-3"
+                            class="mb-3 rounded-xl border border-sky-200/70 dark:border-sky-900/50 bg-gradient-to-br from-sky-50 dark:from-sky-950/30 to-white dark:to-card p-3"
                         >
                             <p class="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-sky-700">
                                 <Repeat class="h-3.5 w-3.5" /> Remixed version
@@ -540,7 +541,7 @@ function fmtPosted(value: string | undefined): string {
                         </div>
                     </div>
 
-                    <div class="mt-auto flex flex-wrap items-center gap-2 border-t border-border/70 bg-slate-50/60 px-4 py-3">
+                    <div class="mt-auto flex flex-wrap items-center gap-2 border-t border-border/70 bg-slate-50/60 dark:bg-muted/40 px-4 py-3">
                         <Button variant="success" size="sm" @click="useInContent(post.content)">Use</Button>
                         <button
                             type="button"
@@ -554,7 +555,7 @@ function fmtPosted(value: string | undefined): string {
                         </button>
                         <button
                             type="button"
-                            class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
+                            class="inline-flex items-center gap-1.5 rounded-lg border border-border bg-white dark:bg-card px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
                             @click="copyText(post.content, post.id)"
                         >
                             {{ copiedId === post.id ? 'Copied' : 'Copy' }}
@@ -564,7 +565,7 @@ function fmtPosted(value: string | undefined): string {
                             :href="post.meta.post_url"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
+                            class="inline-flex items-center gap-1 rounded-lg border border-border bg-white dark:bg-card px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
                         >
                             <ExternalLink class="h-3 w-3" /> View
                         </a>

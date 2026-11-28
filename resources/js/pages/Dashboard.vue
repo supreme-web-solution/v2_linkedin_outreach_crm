@@ -29,6 +29,18 @@ defineOptions({
 });
 
 const props = defineProps<{
+    aiCalling?: {
+        calls: number;
+        answered: number;
+        qualified: number;
+        appointments: number;
+        opt_outs: number;
+        credits: number;
+        low_credits: boolean;
+        unlimited: boolean;
+        in_progress: number;
+        needs_attention: number;
+    } | null;
     stats: {
         leads: number;
         linkedin_leads: number;
@@ -390,6 +402,32 @@ async function letAiExecute(): Promise<void> {
             </div>
         </div>
 
+        <Link
+            v-if="aiCalling"
+            href="/ai-calling"
+            class="group block rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition hover:shadow-lg sm:p-5"
+        >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <Phone class="size-5 text-primary" />
+                    <h2 class="text-base font-semibold text-foreground">AI Calling</h2>
+                    <span class="text-xs text-muted-foreground">last 7 days</span>
+                    <span v-if="aiCalling.in_progress > 0" class="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700">{{ aiCalling.in_progress }} on a call now</span>
+                </div>
+                <div class="flex items-center gap-3 text-xs">
+                    <span v-if="aiCalling.needs_attention > 0" class="font-medium text-red-600">{{ aiCalling.needs_attention }} need attention</span>
+                    <span :class="aiCalling.low_credits ? 'font-medium text-red-600' : 'text-muted-foreground'">{{ aiCalling.unlimited ? 'Unlimited' : aiCalling.credits.toLocaleString() + ' credits' }}</span>
+                </div>
+            </div>
+            <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
+                <div><p class="text-2xl font-bold">{{ aiCalling.calls }}</p><p class="text-xs text-muted-foreground">Calls</p></div>
+                <div><p class="text-2xl font-bold">{{ aiCalling.answered }}</p><p class="text-xs text-muted-foreground">Answered</p></div>
+                <div><p class="text-2xl font-bold">{{ aiCalling.qualified }}</p><p class="text-xs text-muted-foreground">Qualified</p></div>
+                <div><p class="text-2xl font-bold">{{ aiCalling.appointments }}</p><p class="text-xs text-muted-foreground">Appointments</p></div>
+                <div><p class="text-2xl font-bold">{{ aiCalling.opt_outs }}</p><p class="text-xs text-muted-foreground">Opt-outs</p></div>
+            </div>
+        </Link>
+
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
             <Link
                 v-for="card in statCards"
@@ -438,7 +476,7 @@ async function letAiExecute(): Promise<void> {
                     </div>
                 </div>
                 <div v-if="recentActivity.length === 0" class="flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground sm:p-10">
-                    <MessageSquare class="h-8 w-8 text-muted-foreground/40" />
+                    <MessageSquare class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
                     <p>No activity recorded yet.</p>
                     <p class="text-xs">Connect the extension or launch outreach to start capturing events.</p>
                 </div>

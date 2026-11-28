@@ -18,6 +18,25 @@ Artisan::command('calls:dispatch-due', function (CallOrchestrationService $orche
 
 Schedule::command('calls:dispatch-due')->everyMinute();
 
+Artisan::command('voice:dispatch-due', function (\App\V2\Voice\VoiceCallScheduler $scheduler) {
+    $r = $scheduler->dispatchDue();
+    $this->info("AI calling: queued {$r['queued']}, blocked {$r['blocked']}, deferred {$r['deferred']}.");
+})->purpose('Queue due AI voice calls for running campaigns (compliance-gated)');
+
+Artisan::command('voice:sync-calls', function (\App\V2\Voice\VoiceCallSync $sync) {
+    $this->info("AI calling: applied {$sync->syncPending()} call result(s).");
+})->purpose('Fetch results for AI calls that have not reported back');
+
+Schedule::command('voice:sync-calls')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->runInBackground();
+
+Schedule::command('voice:dispatch-due')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->runInBackground();
+
 Schedule::command('campaigns:dispatch-due')
     ->everyMinute()
     ->withoutOverlapping(5)
@@ -93,3 +112,19 @@ Schedule::command('socifusion:attention-digest evening')
     ->dailyAt($digestEvening)
     ->withoutOverlapping()
     ->runInBackground();
+
+Artisan::command('voice:charge-number-fees', function (\App\V2\Voice\VoiceCredits $credits) {
+    $charged = 0;
+    \App\Models\VoicePhoneNumber::query()->where('status', 'active')->each(function ($number) use ($credits, &$charged) {
+        $charged += $credits->chargeNumberFee($number) > 0 ? 1 : 0;
+    });
+    $this->info("Charged {$charged} number fee(s).");
+})->purpose('Charge the monthly fee for each active AI Calling number');
+
+Schedule::command('voice:charge-number-fees')->dailyAt('03:00')->withoutOverlapping();
+
+Artisan::command('voice:grant-credits {organization} {credits} {--note=Manual grant}', function (\App\V2\Voice\VoiceCredits $credits) {
+    $org = (int) $this->argument('organization');
+    $credits->grant($org, (float) $this->argument('credits'), (string) $this->option('note'), 'adjustment');
+    $this->info('Balance for org '.$org.': '.$credits->balance($org));
+})->purpose('Grant AI calling credits to an organization (until self-serve purchase exists)');

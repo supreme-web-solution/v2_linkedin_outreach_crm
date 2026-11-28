@@ -216,7 +216,7 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
             </button>
         </form>
 
-        <div v-if="!hasUsers" class="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center shadow-sm">
+        <div v-if="!hasUsers" class="border border-border bg-card shadow-sm flex flex-col items-center justify-center rounded-xl px-6 py-14 text-center">
             <div class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                 <Users class="h-7 w-7" />
             </div>

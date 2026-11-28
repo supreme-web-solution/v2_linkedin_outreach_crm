@@ -77,8 +77,8 @@ const typeLabels: Record<string, string> = {
 
         <ListSearchBar v-model="search" placeholder="Search by title…" @search="runSearch" />
 
-        <div v-if="aicontents.data.length === 0" class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-12 text-center">
-            <FileText class="h-10 w-10 text-muted-foreground/40" />
+        <div v-if="aicontents.data.length === 0" class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-xl p-12 text-center">
+            <FileText class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
             <p class="font-medium">No saved messages yet</p>
             <p class="text-sm text-muted-foreground">Generate cold emails, connection messages and ice-breakers with AI.</p>
         </div>

@@ -40,6 +40,9 @@ Route::middleware(['v2.extension.token', 'throttle:v2-extension'])->group(functi
 Route::prefix('provider-events')->group(function () {
     Route::post('/unipile', [ProviderWebhookController::class, 'unipile']);
     Route::post('/zernio', ZernioWebhookController::class);
+    Route::post('/retell', \App\Http\Controllers\V2\RetellWebhookController::class);
+    Route::post('/retell-tools/{tool}', \App\Http\Controllers\V2\RetellToolsController::class)
+        ->where('tool', 'check_availability|book_appointment');
 });
 
 Route::middleware(['v2.extension.token', 'v2.tenant', 'throttle:v2-extension'])->group(function () {

@@ -195,6 +195,29 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
     Route::delete('conversations/{id}', [ConversationsWebController::class, 'destroy'])->whereNumber('id')->name('conversations.destroy');
     Route::post('conversations/{id}/send', [ConversationsWebController::class, 'send'])->whereNumber('id')->name('conversations.send');
     Route::post('conversations/{id}/track-call', [ConversationsWebController::class, 'trackCall'])->whereNumber('id')->name('conversations.track-call');
+    Route::prefix('ai-calling')->name('ai-calling.')->middleware('entitlement:AiCalling')->group(function () {
+        $c = \App\Http\Controllers\Web\AiCallingWebController::class;
+        Route::get('/', [$c, 'index'])->name('index');
+        Route::get('agents', [$c, 'agents'])->name('agents');
+        Route::post('agents', [$c, 'storeAgent'])->name('agents.store');
+        Route::put('agents/{id}', [$c, 'updateAgent'])->whereNumber('id')->name('agents.update');
+        Route::post('agents/{id}/publish', [$c, 'publishAgent'])->whereNumber('id')->name('agents.publish');
+        Route::get('campaigns', [$c, 'campaigns'])->name('campaigns');
+        Route::post('campaigns', [$c, 'storeCampaign'])->name('campaigns.store');
+        Route::post('campaigns/{id}/contacts', [$c, 'addContacts'])->whereNumber('id')->name('campaigns.contacts');
+        Route::post('campaigns/{id}/status', [$c, 'setCampaignStatus'])->whereNumber('id')->name('campaigns.status');
+        Route::get('credits', [$c, 'credits'])->name('credits');
+        Route::get('history', [$c, 'history'])->name('history');
+        Route::get('appointments', [$c, 'appointments'])->name('appointments');
+        Route::get('activity', [$c, 'activity'])->name('activity');
+        Route::post('kill-switch', [$c, 'toggleKillSwitch'])->name('kill-switch');
+        Route::post('recording', [$c, 'toggleRecording'])->name('recording');
+        Route::get('numbers/free', [$c, 'freeNumbers'])->name('numbers.free');
+        Route::get('numbers/search', [$c, 'searchNumbers'])->name('numbers.search');
+        Route::post('numbers', [$c, 'connectNumber'])->name('numbers.connect');
+        Route::post('numbers/buy', [$c, 'buyNumber'])->name('numbers.buy');
+    });
+
     Route::get('calls/upcoming', [CallsWebController::class, 'upcomingBooked'])->name('calls.upcoming');
     Route::get('calls', [CallsWebController::class, 'index'])->name('calls');
     Route::post('calls/from-leads', [CallsWebController::class, 'storeFromLeads'])->name('calls.from-leads');

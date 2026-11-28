@@ -36,6 +36,9 @@ Tools are thin adapters. They call existing SociFusion services; they do not rei
 | Launch (`LAUNCH id`) | execute | Draft + auto-activate when list attached | Wired |
 | `activate_outreach_campaign` | execute | Start outreach run | Wired |
 | `pause_outreach_campaign` | execute | Pause one or all | Wired |
+| `get_ai_calling_status` | read | AI Calling calls, qualified, appointments, credits, campaigns, problems | Wired |
+| `pause_ai_calling_campaign` | execute | Pause one/all AI Calling campaigns or trigger the emergency stop (only a person can release it). On the default auto-execute list | Wired |
+| `start_ai_calling_campaign` | execute | Start/resume an AI Calling campaign; same readiness + compliance rules as the UI. **Not** on the default auto-execute list | Wired |
 | `delete_campaign` | prepare | Delete outreach or LinkedIn campaign — **always** Confirm Delete (never auto) | Wired |
 | `delete_resource` | prepare | Delete campaigns, lead lists, content posts, inbox threads, templates — **always** Confirm Delete (never auto) | Wired |
 

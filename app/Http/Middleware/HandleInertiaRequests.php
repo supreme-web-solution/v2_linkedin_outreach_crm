@@ -40,6 +40,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'entitlements' => $user ? $entitlements->list($user) : [],
             'isPlatformAdmin' => $user ? $entitlements->isPlatformAdmin($user) : false,
+            'aiCallingEnabled' => $user ? $entitlements->canAccessAiCalling($user) : false,
             'isReseller' => $user ? $entitlements->isReseller($user) : false,
             'isImpersonating' => (bool) session('impersonator_id'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',

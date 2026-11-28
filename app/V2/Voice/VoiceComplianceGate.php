@@ -1,0 +1,128 @@
+<?php
+
+namespace App\V2\Voice;
+
+use App\Models\User;
+use App\Models\VoiceCallSession;
+use App\Models\VoiceCampaign;
+use App\Models\VoiceCampaignContact;
+use App\Models\VoiceContact;
+use App\Models\VoiceSetting;
+use App\Models\VoiceSuppression;
+use App\V2\Services\EntitlementService;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Carbon;
+
+/**
+ * Runs before every call. A call is placed only when check() returns null.
+ *
+ * Result types:
+ *  - 'block': this contact must not be called (excluded for the campaign)
+ *  - 'defer': not now (outside hours, no credits, ...), try again later
+ */
+class VoiceComplianceGate
+{
+    public function __construct(private readonly VoiceCredits $credits) {}
+
+    /** @return array{type: 'block'|'defer', reason: string}|null */
+    public function check(VoiceCampaign $campaign, VoiceCampaignContact $cc, VoiceContact $contact, ?CarbonInterface $now = null): ?array
+    {
+        $now = $now ? Carbon::instance($now) : now();
+
+        if (config('ai_calling.kill_switch') || ! config('ai_calling.enabled')) {
+            return ['type' => 'defer', 'reason' => 'global_kill_switch'];
+        }
+
+        $settings = VoiceSetting::query()->where('organization_id', $campaign->organization_id)->first();
+        if ($settings?->kill_switch) {
+            return ['type' => 'defer', 'reason' => 'org_kill_switch'];
+        }
+
+        // Add-on gating: the campaign owner must still hold AI Calling (or Bundle).
+        $owner = User::query()->find($campaign->user_id);
+        if ($owner && ! app(EntitlementService::class)->canAccessAiCalling($owner)) {
+            return ['type' => 'defer', 'reason' => 'addon_not_active'];
+        }
+
+        if ($campaign->status !== 'running') {
+            return ['type' => 'defer', 'reason' => 'campaign_not_running'];
+        }
+
+        // --- permanent blocks ---
+        if ($contact->do_not_call) {
+            return ['type' => 'block', 'reason' => 'do_not_call'];
+        }
+
+        if (VoiceSuppression::query()
+            ->where('organization_id', $campaign->organization_id)
+            ->where('phone_e164', $contact->phone_e164)
+            ->exists()) {
+            return ['type' => 'block', 'reason' => 'suppressed'];
+        }
+
+        if (! in_array($contact->consent_status, (array) config('ai_calling.callable_consent'), true)) {
+            return ['type' => 'block', 'reason' => 'no_consent'];
+        }
+
+        if (blank($contact->consent_evidence)) {
+            return ['type' => 'block', 'reason' => 'no_consent_evidence'];
+        }
+
+        if (! preg_match('/^\+[1-9]\d{6,14}$/', (string) $contact->phone_e164)) {
+            return ['type' => 'block', 'reason' => 'invalid_number'];
+        }
+
+        $country = strtoupper((string) $contact->country);
+        if ($settings && $country !== '') {
+            if (in_array($country, array_map('strtoupper', (array) $settings->blocked_countries), true)) {
+                return ['type' => 'block', 'reason' => 'country_blocked'];
+            }
+            $allowed = array_map('strtoupper', (array) $settings->allowed_countries);
+            if ($allowed && ! in_array($country, $allowed, true)) {
+                return ['type' => 'block', 'reason' => 'country_not_allowed'];
+            }
+        }
+
+        if ($cc->attempts >= $campaign->max_attempts) {
+            return ['type' => 'block', 'reason' => 'max_attempts'];
+        }
+
+        // --- temporary deferrals ---
+        if (! $this->withinCallingWindow($campaign, $contact, $now)) {
+            return ['type' => 'defer', 'reason' => 'outside_calling_hours'];
+        }
+
+        if (! $this->credits->unlimited((int) $campaign->organization_id) && $this->credits->balance((int) $campaign->organization_id) <= 0) {
+            return ['type' => 'defer', 'reason' => 'insufficient_credits'];
+        }
+
+        $tz = $campaign->timezone ?: 'UTC';
+        $startOfDay = $now->copy()->setTimezone($tz)->startOfDay()->utc();
+        $today = VoiceCallSession::query()->where('campaign_id', $campaign->id)->where('created_at', '>=', $startOfDay)->count();
+        if ($today >= $campaign->daily_call_limit) {
+            return ['type' => 'defer', 'reason' => 'daily_limit_reached'];
+        }
+
+        return null;
+    }
+
+    public function withinCallingWindow(VoiceCampaign $campaign, VoiceContact $contact, CarbonInterface $now): bool
+    {
+        $tz = $this->validTimezone($contact->timezone) ?? $this->validTimezone($campaign->timezone) ?? 'UTC';
+        $local = Carbon::instance($now)->setTimezone($tz);
+
+        $days = $campaign->calling_days ?: config('ai_calling.defaults.calling_days');
+        if (! in_array($local->dayOfWeekIso, array_map('intval', $days), true)) {
+            return false;
+        }
+
+        $time = $local->format('H:i');
+
+        return $time >= $campaign->calling_hours_start && $time < $campaign->calling_hours_end;
+    }
+
+    private function validTimezone(?string $tz): ?string
+    {
+        return $tz && in_array($tz, \DateTimeZone::listIdentifiers(), true) ? $tz : null;
+    }
+}

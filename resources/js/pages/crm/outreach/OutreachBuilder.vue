@@ -406,9 +406,9 @@ function previewSteps(nodes: OutreachStep[]) {
 }
 
 function stepBadge(step: OutreachStep) {
-    if (step.type === 'delay') return 'border-amber-300 bg-white text-amber-800 shadow-sm';
-    if (step.type === 'condition') return 'border-orange-300 bg-white text-orange-800 shadow-sm';
-    return 'border-border bg-white text-foreground shadow-sm';
+    if (step.type === 'delay') return 'border-amber-300 bg-white dark:bg-card text-amber-800 dark:text-amber-300 shadow-sm';
+    if (step.type === 'condition') return 'border-orange-300 bg-white dark:bg-card text-orange-800 dark:text-orange-300 shadow-sm';
+    return 'border-border bg-white dark:bg-card text-foreground shadow-sm';
 }
 
 watch(phase, (value) => {
@@ -440,7 +440,7 @@ onUnmounted(() => {
             <Link href="/outreach" class="rounded-lg border px-3 py-2 text-sm">Cancel</Link>
         </div>
 
-        <div class="flex gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-950">
+        <div class="flex gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-950 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-200">
             <Info class="mt-0.5 h-4 w-4 shrink-0" />
             <p>
                 Leads always start from <strong>LinkedIn lists</strong> and/or <strong>your own spreadsheet imports</strong> (CSV, Excel, ODS).
@@ -524,7 +524,7 @@ onUnmounted(() => {
             </p>
         </div>
 
-        <input v-model="campaignName" type="text" placeholder="Campaign name" class="w-full rounded-lg border border-border bg-white px-3 py-2 text-sm outline-none focus:border-primary" />
+        <input v-model="campaignName" type="text" placeholder="Campaign name" class="w-full rounded-lg border border-border bg-white dark:bg-card px-3 py-2 text-sm outline-none focus:border-primary" />
         <p v-if="errors.name" class="text-xs text-red-500">{{ errors.name }}</p>
 
         <div class="space-y-4">
@@ -534,7 +534,7 @@ onUnmounted(() => {
                 <span
                     v-for="list in selectedLists"
                     :key="`${list.list_src}:${list.list_hash}`"
-                    class="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-white py-1 pl-2.5 pr-1 text-xs font-medium text-foreground shadow-sm dark:border-blue-800 dark:bg-card"
+                    class="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-white dark:bg-card py-1 pl-2.5 pr-1 text-xs font-medium text-foreground shadow-sm dark:border-blue-800 dark:bg-card"
                 >
                     <FileSpreadsheet v-if="list.list_src === 'csv'" class="h-3 w-3 text-blue-600" />
                     <Users v-else class="h-3 w-3 text-blue-600" />
@@ -605,7 +605,7 @@ onUnmounted(() => {
                         label="lists"
                     />
                 </div>
-                <div v-else class="flex flex-col items-center gap-4 rounded-xl border border-dashed border-border bg-muted/20 p-10 text-center">
+                <div v-else class="border border-border bg-card shadow-sm flex flex-col items-center gap-4 rounded-xl p-10 text-center">
                     <FileSpreadsheet class="h-10 w-10 text-blue-500/60" />
                     <div>
                         <p class="font-medium">No imported lists yet</p>
@@ -642,7 +642,7 @@ onUnmounted(() => {
                         label="lists"
                     />
                 </div>
-                <p v-else class="rounded-xl border border-dashed border-border bg-muted/20 p-8 text-center text-sm text-muted-foreground">
+                <p v-else class="border border-border bg-card shadow-sm rounded-xl p-8 text-center text-sm text-muted-foreground">
                     No LinkedIn lists yet. Harvest audiences or import Sales Navigator leads — or use an imported spreadsheet instead.
                 </p>
             </template>
@@ -662,10 +662,10 @@ onUnmounted(() => {
     <Teleport to="body">
         <div
             v-if="phase === 'build'"
-            class="fixed inset-0 flex flex-col bg-slate-100"
+            class="fixed inset-0 flex flex-col bg-slate-100 dark:bg-background"
             style="z-index: 9999; width: 100vw; height: 100dvh;"
         >
-            <header class="flex shrink-0 flex-col gap-2 border-b border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <header class="flex shrink-0 flex-col gap-2 border-b border-slate-200 dark:border-border bg-white dark:bg-card px-4 py-3 shadow-sm">
                 <OutreachBuilderStepper current="build" :include-template="!isEditing" />
                 <div class="flex items-center justify-between gap-4">
                     <AppToolbarButton variant="slate" @click="phase = 'leads'">
@@ -691,7 +691,7 @@ onUnmounted(() => {
                     <div class="flex items-center gap-2">
                         <button
                             type="button"
-                            class="inline-flex items-center gap-1 rounded-lg border border-border bg-white px-2.5 py-2 text-xs font-medium lg:hidden"
+                            class="inline-flex items-center gap-1 rounded-lg border border-border bg-white dark:bg-card px-2.5 py-2 text-xs font-medium lg:hidden"
                             @click="showMobilePrep = true"
                         >
                             <Sparkles class="h-3.5 w-3.5" />
@@ -700,7 +700,7 @@ onUnmounted(() => {
                         <button
                             type="button"
                             class="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium hover:opacity-90"
-                            :class="isLiveCampaign ? 'border border-border bg-white text-foreground shadow-sm hover:bg-muted' : 'bg-primary text-primary-foreground'"
+                            :class="isLiveCampaign ? 'border border-border bg-white dark:bg-card text-foreground shadow-sm hover:bg-muted' : 'bg-primary text-primary-foreground'"
                             @click="goToReview"
                         >
                             {{ isLiveCampaign ? 'Review & save' : 'Launch' }}
@@ -720,7 +720,7 @@ onUnmounted(() => {
                     />
                 </div>
 
-                <aside class="hidden w-[min(100%,22rem)] shrink-0 flex-col border-l border-slate-200 bg-white lg:flex">
+                <aside class="hidden w-[min(100%,22rem)] shrink-0 flex-col border-l border-slate-200 dark:border-border bg-white dark:bg-card lg:flex">
                     <div class="border-b border-slate-100 px-4 py-3">
                         <p class="text-sm font-semibold">Contact prep</p>
                         <p class="text-[11px] text-muted-foreground">Prepare leads for the channels in your sequence — stay on this screen.</p>
@@ -744,7 +744,7 @@ onUnmounted(() => {
                 class="fixed inset-0 z-[10000] flex flex-col bg-black/40 lg:hidden"
                 @click.self="showMobilePrep = false"
             >
-                <div class="mt-auto flex max-h-[85dvh] flex-col rounded-t-2xl bg-white shadow-xl">
+                <div class="mt-auto flex max-h-[85dvh] flex-col rounded-t-2xl bg-white dark:bg-card shadow-xl">
                     <div class="flex items-center justify-between border-b px-4 py-3">
                         <p class="text-sm font-semibold">Contact prep</p>
                         <button type="button" class="rounded-lg p-1 hover:bg-muted" @click="showMobilePrep = false">
@@ -796,7 +796,7 @@ onUnmounted(() => {
             :show-reply-branch-hint="hasReplyConditionBranches"
         />
 
-        <div class="rounded-xl border divide-y bg-white">
+        <div class="rounded-xl border divide-y bg-white dark:bg-card">
             <div class="p-4"><p class="text-xs text-muted-foreground">Name</p><p class="font-semibold">{{ campaignName }}</p></div>
             <div class="p-4">
                 <p class="text-xs text-muted-foreground">Connected channels</p>
@@ -804,7 +804,7 @@ onUnmounted(() => {
                     <span
                         v-for="ch in connectedChannels.filter(c => c.connected)"
                         :key="ch.channel"
-                        class="inline-flex items-center gap-1.5 rounded-lg border bg-white px-2.5 py-1 text-xs shadow-sm"
+                        class="inline-flex items-center gap-1.5 rounded-lg border bg-white dark:bg-card px-2.5 py-1 text-xs shadow-sm"
                         :class="requiredChannels.includes(ch.channel) ? 'border-primary/40 text-foreground' : 'border-border text-muted-foreground'"
                     >
                         <OutreachChannelIcon :channel="ch.channel" :size="16" class="h-4 w-4" />
@@ -835,7 +835,7 @@ onUnmounted(() => {
         <div class="flex flex-wrap gap-3">
             <button
                 type="button"
-                class="rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium shadow-sm hover:bg-muted"
+                class="rounded-lg border border-border bg-white dark:bg-card px-4 py-2 text-sm font-medium shadow-sm hover:bg-muted"
                 @click="phase = 'build'"
             >
                 ← Sequence & prep
@@ -853,7 +853,7 @@ onUnmounted(() => {
             <template v-else>
                 <button
                     type="button"
-                    class="rounded-lg border border-border bg-white px-4 py-2 text-sm font-medium shadow-sm hover:bg-muted disabled:opacity-60"
+                    class="rounded-lg border border-border bg-white dark:bg-card px-4 py-2 text-sm font-medium shadow-sm hover:bg-muted disabled:opacity-60"
                     :disabled="saving"
                     @click="saveChanges"
                 >

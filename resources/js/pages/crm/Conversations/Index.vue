@@ -125,8 +125,8 @@ function formatWhen(at: string | null) {
             </div>
         </div>
 
-        <div v-if="!flows.length" class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-12 text-center">
-            <MessageSquare class="h-10 w-10 text-muted-foreground/40" />
+        <div v-if="!flows.length" class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-xl p-12 text-center">
+            <MessageSquare class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
             <p class="font-medium">No call flows yet</p>
             <p class="max-w-md text-sm text-muted-foreground">
                 Add prospects from <Link href="/calls" class="underline">Call Manager</Link> — each bulk launch becomes a flow here.

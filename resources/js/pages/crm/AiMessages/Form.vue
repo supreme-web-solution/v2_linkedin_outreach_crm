@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { useForm } from '@inertiajs/vue3';
 import { Loader2, Mail, MessageSquare, Sparkles } from '@lucide/vue';
 import { computed, ref } from 'vue';
@@ -164,34 +165,34 @@ function submit() {
                 <div class="grid gap-4 sm:grid-cols-2">
                     <label class="block text-sm">
                         <span class="mb-1 block font-medium text-foreground">Language</span>
-                        <select v-model="form.language" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary">
+                        <AppSelect v-model="form.language" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary">
                             <option>English</option>
                             <option>Romanian</option>
                             <option>Italian</option>
                             <option>French</option>
                             <option>Spanish</option>
-                        </select>
+                        </AppSelect>
                     </label>
 
                     <label v-if="showWriteStyle" class="block text-sm">
                         <span class="mb-1 block font-medium text-foreground">Writing style</span>
-                        <select v-model="form.write_style" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary">
+                        <AppSelect v-model="form.write_style" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary">
                             <option>Formal and respectful</option>
                             <option>Neutral and professional</option>
                             <option>Casual and friendly</option>
-                        </select>
+                        </AppSelect>
                     </label>
 
                     <label v-if="showPersonalized" class="block text-sm">
                         <span class="mb-1 block font-medium text-foreground">Personalize by</span>
-                        <select v-model="form.personalized_by" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary">
+                        <AppSelect v-model="form.personalized_by" class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary">
                             <option value="location">Location</option>
                             <option value="mutual_connection">Mutual Connections</option>
                             <option value="mutual_interest">Mutual Interests</option>
                             <option value="industry">Industry</option>
                             <option value="jobtitle">Job title</option>
                             <option value="random">Random</option>
-                        </select>
+                        </AppSelect>
                     </label>
                 </div>
 

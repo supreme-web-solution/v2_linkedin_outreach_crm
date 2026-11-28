@@ -7,7 +7,7 @@ use App\Models\User;
 class EntitlementService
 {
     /** @var list<string> */
-    public const ALL = ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier'];
+    public const ALL = ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier', 'AiCalling'];
 
     public function isPlatformAdmin(User $user): bool
     {
@@ -78,6 +78,16 @@ class EntitlementService
     {
         $remaining = array_values(array_diff($this->list($user), $entitlements));
         $user->forceFill(['entitlements' => $remaining])->save();
+    }
+
+    /** AI Calling is an add-on: AiCalling or Bundle (platform admins always). Open when billing is not enforced. */
+    public function canAccessAiCalling(User $user): bool
+    {
+        if (! config('billing.require_entitlement', true)) {
+            return true;
+        }
+
+        return $this->hasAny($user, ['AiCalling', 'Bundle']);
     }
 
     public function canAccessCrm(User $user): bool

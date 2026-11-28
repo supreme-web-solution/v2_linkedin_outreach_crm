@@ -17,7 +17,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // AI Calling: swap the adapter here to move to another voice provider.
+        $this->app->bind(
+            \App\V2\Voice\VoiceProviderInterface::class,
+            \App\V2\Voice\Providers\RetellVoiceProvider::class,
+        );
     }
 
     /**
@@ -26,12 +30,23 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+        $this->applyAiCallingSettings();
         $this->configureApiRateLimits();
         $this->configureHorizonDevCommands();
         $this->configureHorizonForWindows();
         $this->configureHorizonSlackAlerts();
         $this->configureSeoDefaults();
         $this->configureAiFailoverLogging();
+    }
+
+    /** Admin-saved AI Calling settings override the env defaults. */
+    private function applyAiCallingSettings(): void
+    {
+        try {
+            app(\App\V2\Voice\AiCallingSettings::class)->applyToConfig();
+        } catch (\Throwable) {
+            // Database not ready (e.g. during install): keep the env defaults.
+        }
     }
 
     /**

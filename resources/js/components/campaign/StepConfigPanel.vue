@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { computed } from 'vue';
 import { usePage } from '@inertiajs/vue3';
 import { Clock, GitBranch, Trash2 } from '@lucide/vue';
@@ -71,21 +72,21 @@ const prerequisiteWarning = computed(() =>
                     class="w-16 rounded-lg border border-amber-200 px-2 py-1 text-xs text-center"
                     @change="emit('updateField', 'value', +(($event.target as HTMLInputElement).value))"
                 />
-                <select
+                <AppSelect
                     :value="step.time"
                     class="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs"
                     @change="emit('updateField', 'time', ($event.target as HTMLSelectElement).value)"
                 >
                     <option value="hours">hours</option>
                     <option value="days">days</option>
-                </select>
+                </AppSelect>
             </div>
         </template>
 
         <template v-if="isAction">
             <div class="flex flex-col gap-1">
                 <label class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Action type</label>
-                <select
+                <AppSelect
                     :value="step.value"
                     class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-400/20"
                     @change="emit('updateField', 'value', ($event.target as HTMLSelectElement).value)"
@@ -93,7 +94,7 @@ const prerequisiteWarning = computed(() =>
                     <option v-for="action in CAMPAIGN_ACTIONS" :key="action.value" :value="action.value">
                         {{ action.label }}
                     </option>
-                </select>
+                </AppSelect>
             </div>
 
             <template v-if="step.value === 'message' || step.value === 'send-invite'">

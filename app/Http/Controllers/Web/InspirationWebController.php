@@ -87,7 +87,7 @@ class InspirationWebController extends Controller
         ]);
 
         if (! $this->rapidApi->isConfigured()) {
-            return response()->json(['message' => 'RAPIDAPI_KEY is missing. Add it in your .env and refresh.'], 422);
+            return response()->json(['message' => "Post discovery isn't available right now. Please contact support."], 422);
         }
 
         $keep = (int) ($data['keep'] ?? 18);

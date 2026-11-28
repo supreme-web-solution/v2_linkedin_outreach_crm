@@ -569,7 +569,7 @@ function distanceLabel(d: string | null): string {
         </div>
 
         <!-- Empty -->
-        <div v-if="followers.data.length === 0" class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-12 text-center">
+        <div v-if="followers.data.length === 0" class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-xl p-12 text-center">
             <template v-if="isHarvesting">
                 <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-50 text-sky-600">
                     <Loader2 class="h-7 w-7 animate-spin" />
@@ -583,7 +583,7 @@ function distanceLabel(d: string | null): string {
                 </p>
             </template>
             <template v-else>
-                <Users2 class="h-10 w-10 text-muted-foreground/40" />
+                <Users2 class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
                 <p class="font-medium">No followers match this view</p>
             </template>
         </div>

@@ -73,6 +73,15 @@ return [
             'replace_placeholders' => true,
         ],
 
+        // AI Calling: placed calls, failures, compliance blocks, webhook problems and user actions.
+        'ai_calling' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/ai-calling.log'),
+            'level' => env('AI_CALLING_LOG_LEVEL', 'info'),
+            'days' => env('AI_CALLING_LOG_DAYS', 30),
+            'replace_placeholders' => true,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),

@@ -159,6 +159,7 @@ TXT,
     */
     'default_allowed_execute_tools' => [
         'pause_outreach_campaign',
+        'pause_ai_calling_campaign', // safe direction only; start_ai_calling_campaign needs approval
         'activate_outreach_campaign',
         'send_inbox_reply',
         'move_lead_to_nurture',

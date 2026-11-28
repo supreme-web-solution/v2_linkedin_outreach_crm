@@ -1,0 +1,192 @@
+<?php
+
+namespace App\V2\Voice;
+
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
+use Throwable;
+
+/**
+ * Zernio Voice API: phone numbers and carrier connectivity.
+ * Retell runs the AI; Zernio numbers reach Retell through a SIP trunk
+ * (create trunk -> attach number -> import number into Retell).
+ */
+class ZernioVoiceClient
+{
+    public function configured(): bool
+    {
+        return filled(config('ai_calling.zernio.api_key'));
+    }
+
+    private function http(): PendingRequest
+    {
+        return Http::baseUrl((string) config('ai_calling.zernio.base_url'))
+            ->withToken((string) config('ai_calling.zernio.api_key'))
+            ->acceptJson()
+            ->asJson()
+            ->timeout(30);
+    }
+
+    /**
+     * Create a trunk whose inbound host is Retell. Returns the digest credentials
+     * (shown only once by Zernio) that Retell needs to dial out through Zernio.
+     *
+     * @return array{id: string, termination_uri: string, username: string, password: string}
+     */
+    public function createRetellTrunk(string $label): array
+    {
+        $res = $this->check($this->http()->post('/v1/phone-numbers/sip-trunks', [
+            'label' => $label,
+            'sipHost' => (string) config('ai_calling.zernio.retell_sip_host'),
+            'sipPort' => (int) config('ai_calling.zernio.retell_sip_port'),
+            'transport' => (string) config('ai_calling.zernio.retell_sip_transport'),
+        ]), 'create trunk');
+
+        return [
+            'id' => (string) ($res['id'] ?? ''),
+            'termination_uri' => (string) data_get($res, 'termination.uri', 'sip.telnyx.com'),
+            'username' => (string) data_get($res, 'termination.username', ''),
+            'password' => (string) ($res['digestPassword'] ?? ''),
+        ];
+    }
+
+    public function attachNumberToTrunk(string $numberId, string $trunkId): void
+    {
+        $this->check($this->http()->post("/v1/phone-numbers/{$numberId}/sip-trunk", ['trunkId' => $trunkId]), 'attach number');
+    }
+
+    public function detachNumberFromTrunk(string $numberId): void
+    {
+        $this->check($this->http()->delete("/v1/phone-numbers/{$numberId}/sip-trunk"), 'detach number');
+    }
+
+    /** The carrier refuses to attach a number that still has its own calling switched on. */
+    public function disableCalling(string $numberId): void
+    {
+        $response = $this->http()->delete("/v1/phone-numbers/{$numberId}/voice");
+
+        // 409 also covers "already on a trunk"; attaching then reports the real state.
+        if ($response->status() !== 409) {
+            $this->check($response, 'turn off number calling');
+        }
+    }
+
+    /**
+     * Price in cents per minute for this destination, and whether the carrier would
+     * refuse the call. The price is null when it cannot be fetched (billing then uses
+     * the default). Refusals are not cached, so an unblocked country works at once.
+     *
+     * @return array{cents: ?float, blocked: bool}
+     */
+    public function quote(string $from, string $to): array
+    {
+        $unknown = ['cents' => null, 'blocked' => false];
+        if (! $this->configured()) {
+            return $unknown;
+        }
+
+        $key = 'ai_calling.rate.'.md5($from.'>'.$to);
+        if (($cached = Cache::get($key)) !== null) {
+            return ['cents' => (float) $cached, 'blocked' => false];
+        }
+
+        try {
+            $res = $this->check($this->http()->timeout(10)->get('/v1/voice/calls/estimate', [
+                'from' => $from, 'to' => $to, 'minutes' => 1, 'via' => 'trunk',
+            ]), 'estimate call');
+        } catch (Throwable $e) {
+            Log::channel('ai_calling')->warning('Could not fetch the call rate, using the default', ['error' => mb_substr($e->getMessage(), 0, 200)]);
+
+            return $unknown;
+        }
+
+        $usd = $res['perMinuteUsd'] ?? null;
+        $cents = is_numeric($usd) && (float) $usd > 0 ? round((float) $usd * 100, 4) : null;
+        $blocked = data_get($res, 'trunk.wouldBlock') === true;
+
+        if ($cents !== null && ! $blocked) {
+            Cache::put($key, $cents, now()->addHours(12));
+        }
+
+        return ['cents' => $cents, 'blocked' => $blocked];
+    }
+
+    /**
+     * Numbers on the carrier account that can place calls now.
+     *
+     * @return list<array{id: string, e164: string, country: string}>
+     */
+    public function listNumbers(): array
+    {
+        $res = $this->check($this->http()->get('/v1/phone-numbers'), 'list numbers');
+        $out = [];
+        foreach ((array) ($res['numbers'] ?? []) as $n) {
+            if (($n['status'] ?? '') === 'active' && filled($n['_id'] ?? null) && filled($n['phoneNumber'] ?? null)) {
+                $out[] = ['id' => (string) $n['_id'], 'e164' => (string) $n['phoneNumber'], 'country' => (string) ($n['country'] ?? '')];
+            }
+        }
+
+        return $out;
+    }
+
+    /** @return list<array{e164: string, locality: ?string}> */
+    public function searchAvailable(string $country, ?string $areaCode = null, int $limit = 10): array
+    {
+        $res = $this->check($this->http()->get('/v1/phone-numbers/available', array_filter([
+            'country' => strtoupper($country), 'areaCode' => $areaCode, 'limit' => $limit,
+        ], fn ($v) => $v !== null && $v !== '')), 'search numbers');
+
+        return collect((array) ($res['numbers'] ?? []))
+            ->filter(fn ($n) => filled($n['phoneNumber'] ?? null))
+            ->map(fn ($n) => ['e164' => (string) $n['phoneNumber'], 'locality' => $n['locality'] ?? null])
+            ->values()->all();
+    }
+
+    /**
+     * Buys one exact number (billed monthly to the platform account).
+     *
+     * @return array{id: string, e164: string}|array{kyc_url: string}
+     */
+    public function purchase(string $e164, string $country, string $intentId): array
+    {
+        $response = $this->http()->post('/v1/phone-numbers/purchase', [
+            'phoneNumber' => $e164, 'country' => strtoupper($country), 'connectWhatsapp' => false, 'purchaseIntentId' => $intentId,
+        ]);
+        $res = $this->check($response, 'buy number');
+
+        if (($res['status'] ?? '') === 'kyc_required') {
+            return ['kyc_url' => (string) ($res['kycUrl'] ?? '')];
+        }
+
+        $id = (string) (data_get($res, 'phoneNumber.id') ?? $res['numberId'] ?? '');
+        if ($id === '') {
+            throw new RuntimeException('Zernio buy number returned no id');
+        }
+
+        return ['id' => $id, 'e164' => (string) (data_get($res, 'phoneNumber.phoneNumber') ?? $res['phoneNumber'] ?? $e164)];
+    }
+
+    /** @return array<mixed> */
+    public function estimate(string $to, string $from, int $minutes = 1): array
+    {
+        return $this->check($this->http()->get('/v1/voice/calls/estimate', [
+            'to' => $to, 'from' => $from, 'minutes' => $minutes, 'via' => 'trunk',
+        ]), 'estimate');
+    }
+
+    /** @return array<mixed> */
+    private function check(Response $response, string $what): array
+    {
+        if ($response->failed()) {
+            throw new RuntimeException("Zernio {$what} failed ({$response->status()}): ".mb_substr((string) $response->body(), 0, 300));
+        }
+
+        $json = $response->json();
+
+        return is_array($json) ? $json : [];
+    }
+}

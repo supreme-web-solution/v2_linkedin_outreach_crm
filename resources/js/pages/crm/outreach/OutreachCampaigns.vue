@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import AppSelectionCheckbox from '@/components/AppSelectionCheckbox.vue';
 import OutreachChannelIcon from '@/components/outreach/OutreachChannelIcon.vue';
@@ -229,7 +230,7 @@ function formatCreatedAt(iso: string | null | undefined): string {
                             @keydown.enter="applyFilters"
                         />
                     </div>
-                    <select
+                    <AppSelect
                         v-model="statusFilter"
                         class="rounded-lg border border-border bg-background px-3 py-2 text-sm"
                         @change="applyFilters"
@@ -240,8 +241,8 @@ function formatCreatedAt(iso: string | null | undefined): string {
                         <option value="draft">Draft</option>
                         <option value="completed">Completed</option>
                         <option value="stopped">Stopped</option>
-                    </select>
-                    <select
+                    </AppSelect>
+                    <AppSelect
                         v-model="channelFilter"
                         class="rounded-lg border border-border bg-background px-3 py-2 text-sm"
                         @change="applyFilters"
@@ -250,7 +251,7 @@ function formatCreatedAt(iso: string | null | undefined): string {
                         <option v-for="opt in channelOptions" :key="opt.channel" :value="opt.channel">
                             {{ opt.label }}
                         </option>
-                    </select>
+                    </AppSelect>
                     <button type="button" class="rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium hover:bg-muted" @click="applyFilters">
                         Apply
                     </button>
@@ -316,14 +317,14 @@ function formatCreatedAt(iso: string | null | undefined): string {
                 </div>
             </div>
 
-            <div v-if="campaigns.data.length === 0 && hasActiveFilters" class="flex flex-col items-center gap-3 rounded-xl border border-dashed p-12 text-center">
-                <Search class="h-10 w-10 text-muted-foreground/40" />
+            <div v-if="campaigns.data.length === 0 && hasActiveFilters" class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-xl p-12 text-center">
+                <Search class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
                 <p class="font-medium">No campaigns match your filters</p>
                 <button type="button" class="text-sm text-primary hover:underline" @click="clearFilters">Clear filters</button>
             </div>
 
-            <div v-else-if="campaigns.data.length === 0" class="flex flex-col items-center gap-4 rounded-xl border border-dashed p-10 text-center sm:p-14">
-                <Layers class="h-10 w-10 text-muted-foreground/40" />
+            <div v-else-if="campaigns.data.length === 0" class="border border-border bg-card shadow-sm flex flex-col items-center gap-4 rounded-xl p-10 text-center sm:p-14">
+                <Layers class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
                 <div>
                     <p class="font-medium">No outreach campaigns yet</p>
                     <p class="text-sm text-muted-foreground">Build a multichannel sequence and launch when channels are connected.</p>

@@ -416,7 +416,7 @@ class LinkedInConnectionService
 
                 $account,
 
-                'No Unipile account id on record. Reconnect LinkedIn after configuring UNIPILE_API_KEY / UNIPILE_BASE_URL (and UNIPILE_MOCK=false).'
+                'This LinkedIn connection is incomplete. Reconnect LinkedIn.'
 
             );
 
@@ -428,7 +428,7 @@ class LinkedInConnectionService
 
                 'status' => 'disconnected',
 
-                'message' => 'No Unipile account id on record. LinkedIn is not connected for search/outreach.',
+                'message' => 'LinkedIn is not connected for search and outreach. Reconnect it in Integrations.',
 
             ];
 
@@ -612,7 +612,7 @@ class LinkedInConnectionService
 
             throw new UnipileException(
 
-                'LinkedIn connection is running in Unipile mock mode. Set UNIPILE_MOCK=false and configure UNIPILE_API_KEY / UNIPILE_BASE_URL on the server, then reconnect.',
+                'LinkedIn connections are switched off on this server. Contact support.',
 
                 503
 
@@ -634,7 +634,7 @@ class LinkedInConnectionService
 
             throw new UnipileException(
 
-                'Unipile did not return a LinkedIn account id. Check UNIPILE_API_KEY and UNIPILE_BASE_URL, then reconnect your LinkedIn session.',
+                'LinkedIn did not confirm the connection. Please reconnect your LinkedIn session.',
 
                 502,
 
@@ -708,7 +708,7 @@ class LinkedInConnectionService
 
             throw new UnipileException(
 
-                'UNIPILE_MOCK is enabled on this server. Set UNIPILE_MOCK=false and configure UNIPILE_API_KEY / UNIPILE_BASE_URL before connecting LinkedIn.',
+                'LinkedIn connections are switched off on this server. Contact support.',
 
                 503
 

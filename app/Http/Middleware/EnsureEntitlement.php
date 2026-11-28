@@ -21,7 +21,11 @@ class EnsureEntitlement
             return redirect()->route('login');
         }
 
-        if ($entitlement === 'FE') {
+        if ($entitlement === 'AiCalling') {
+            if (! $this->entitlements->canAccessAiCalling($user)) {
+                return redirect()->route('dashboard')->with('error', 'AI Calling is an add-on. Ask your admin to enable it for your account.');
+            }
+        } elseif ($entitlement === 'FE') {
             if (! $this->entitlements->canAccessCrm($user)) {
                 return redirect()->route('license.fe')->with('error', 'Purchase FE access or activate your license to use the CRM.');
             }

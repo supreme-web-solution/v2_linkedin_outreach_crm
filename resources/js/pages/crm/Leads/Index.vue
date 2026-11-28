@@ -513,10 +513,10 @@ const liIcon = brandIconSrc('linkedin');
             <button type="button" class="ml-auto text-xs text-muted-foreground hover:text-foreground" @click="selectedLists = new Set()">Clear</button>
         </div>
 
-        <div v-if="total === 0" class="flex flex-col items-center gap-4 rounded-xl border border-dashed border-border bg-muted/20 p-12 text-center">
+        <div v-if="total === 0" class="border border-border bg-card shadow-sm flex flex-col items-center gap-4 rounded-xl p-12 text-center">
             <img v-if="activeTab === 'instagram'" :src="igIcon" alt="" class="h-10 w-10 opacity-60" />
-            <component :is="emptyState.icon" v-else-if="emptyState.icon" class="h-10 w-10 text-muted-foreground/40" />
-            <Layers v-else class="h-10 w-10 text-muted-foreground/40" />
+            <component :is="emptyState.icon" v-else-if="emptyState.icon" class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
+            <Layers v-else class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
             <div>
                 <p class="font-medium">{{ emptyState.title }}</p>
                 <p class="mt-1 text-sm text-muted-foreground">{{ emptyState.description }}</p>

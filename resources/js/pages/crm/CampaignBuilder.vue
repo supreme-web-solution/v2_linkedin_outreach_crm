@@ -366,7 +366,7 @@ onUnmounted(() => {
             <p v-if="errors.name" class="mt-1 text-xs text-red-500">{{ errors.name }}</p>
         </div>
 
-        <div v-if="availableLeadLists.length === 0" class="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">
+        <div v-if="availableLeadLists.length === 0" class="border border-border bg-card shadow-sm rounded-xl p-10 text-center text-sm text-muted-foreground">
             No lead lists yet. Harvest audiences from Competitor Active Followers or import Sales Navigator leads via the extension.
         </div>
 
@@ -382,7 +382,7 @@ onUnmounted(() => {
                 />
             </div>
 
-            <p v-if="filteredLeadLists.length === 0" class="rounded-xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+            <p v-if="filteredLeadLists.length === 0" class="border border-border bg-card shadow-sm rounded-xl p-6 text-center text-sm text-muted-foreground">
                 No lists match "{{ listSearch }}".
             </p>
 

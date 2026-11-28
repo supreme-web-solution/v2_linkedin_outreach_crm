@@ -82,7 +82,7 @@ class OnboardingWebController extends Controller
             return response()->json([
                 'kind' => 'error',
                 'message' => 'Could not start '.$channel.' connection. Please try again.',
-                'hint' => 'If this keeps failing, check UNIPILE_BASE_URL and UNIPILE_API_KEY in .env, then run php artisan config:clear.',
+                'hint' => 'If this keeps failing, contact support.',
             ], 503);
         }
 
@@ -90,8 +90,8 @@ class OnboardingWebController extends Controller
         if ($redirectUrl === '') {
             return response()->json([
                 'kind' => 'error',
-                'message' => 'Unipile did not return a connection link.',
-                'hint' => 'Check UNIPILE_BASE_URL / UNIPILE_API_KEY, or open Integrations and try Connect again.',
+                'message' => 'We could not get a connection link.',
+                'hint' => 'Open Integrations and try Connect again. If it keeps failing, contact support.',
             ], 503);
         }
 

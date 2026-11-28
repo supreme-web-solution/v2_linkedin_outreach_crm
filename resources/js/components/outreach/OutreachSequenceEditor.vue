@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Clock, GitBranch, Plus, Trash2 } from '@lucide/vue';
 import { ref } from 'vue';
 import OutreachChannelIcon from '@/components/outreach/OutreachChannelIcon.vue';
@@ -112,14 +113,14 @@ const displaySteps = () => props.steps.filter((s) => s.type !== 'end');
                             :value="step.value"
                             @change="updateStep(index, { value: +(($event.target as HTMLInputElement).value) })"
                         />
-                        <select
+                        <AppSelect
                             class="rounded border px-2 py-1 text-xs"
                             :value="step.time"
                             @change="updateStep(index, { time: ($event.target as HTMLSelectElement).value as 'hours' | 'days' })"
                         >
                             <option value="hours">hours</option>
                             <option value="days">days</option>
-                        </select>
+                        </AppSelect>
                     </div>
 
                     <textarea

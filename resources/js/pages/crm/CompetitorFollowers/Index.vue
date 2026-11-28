@@ -202,9 +202,9 @@ onBeforeUnmount(() => {
         <!-- Empty -->
         <div
             v-if="audiences.data.length === 0"
-            class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-12 text-center"
+            class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-xl p-12 text-center"
         >
-            <Users2 class="h-10 w-10 text-muted-foreground/40" />
+            <Users2 class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
             <p class="font-medium">No competitor audiences yet</p>
             <p class="text-sm text-muted-foreground">Paste a competitor's company or profile URL above to build your first audience.</p>
         </div>

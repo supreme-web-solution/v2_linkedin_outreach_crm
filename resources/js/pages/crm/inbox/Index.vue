@@ -161,7 +161,7 @@ function isLoneLast(index: number): boolean {
 
             <div
                 v-else
-                class="flex flex-col items-center gap-2 rounded-xl border border-dashed p-12 text-center text-muted-foreground"
+                class="border border-border bg-card shadow-sm flex flex-col items-center gap-2 rounded-xl p-12 text-center text-muted-foreground"
             >
                 <Inbox class="h-10 w-10 opacity-40" />
                 <p class="text-sm">No multi-channel platforms configured yet.</p>

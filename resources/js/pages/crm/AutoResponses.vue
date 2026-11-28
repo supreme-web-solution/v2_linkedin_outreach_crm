@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { Bot, Loader2, MessageSquare, Pencil, Plus, Power, Search, Sparkles, Trash2, Zap } from '@lucide/vue';
 import AppToolbarButton from '@/components/crm/AppToolbarButton.vue';
@@ -214,11 +215,11 @@ const platformLabel = (key: string) => props.platformOptions.find((p) => p.key =
                         class="w-full bg-transparent text-sm outline-none"
                     />
                 </div>
-                <select v-model="enabledFilter" class="rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-sm">
+                <AppSelect v-model="enabledFilter" class="rounded-xl border border-border bg-card px-3 py-2 text-sm shadow-sm">
                     <option value="all">All rules</option>
                     <option value="enabled">Active only</option>
                     <option value="disabled">Disabled only</option>
-                </select>
+                </AppSelect>
             </div>
 
             <!-- Empty state: no rules at all -->
@@ -269,7 +270,7 @@ const platformLabel = (key: string) => props.platformOptions.find((p) => p.key =
             <!-- Filtered empty -->
             <div
                 v-else-if="isFilteredEmpty"
-                class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-muted/20 p-12 text-center"
+                class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-2xl p-12 text-center"
             >
                 <Search class="size-10 text-muted-foreground/40" />
                 <p class="font-medium">No rules match your search</p>
@@ -377,9 +378,9 @@ const platformLabel = (key: string) => props.platformOptions.find((p) => p.key =
                 <div class="grid gap-3 sm:grid-cols-2">
                     <label class="grid gap-1.5 text-sm">
                         <span class="font-medium">Match type</span>
-                        <select v-model="form.message_type" class="rounded-xl border border-border bg-background px-3 py-2.5 text-sm">
+                        <AppSelect v-model="form.message_type" class="rounded-xl border border-border bg-background px-3 py-2.5 text-sm">
                             <option v-for="t in messageTypes" :key="t.value" :value="t.value">{{ t.label }}</option>
-                        </select>
+                        </AppSelect>
                     </label>
                     <label v-if="form.message_type !== 'any'" class="grid gap-1.5 text-sm">
                         <span class="font-medium">Keywords</span>

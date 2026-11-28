@@ -17,6 +17,7 @@ return [
         'Reseller',
         'AffiliateCampaignVault',
         'ProfitMultiplier',
+        'AiCalling', // add-on: AI Calling (also included in Bundle)
     ],
 
     'bundles' => [

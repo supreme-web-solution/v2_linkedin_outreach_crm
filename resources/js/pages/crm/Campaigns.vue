@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { Bot, Flag, Layers, Megaphone, Pause, Pencil, Play, Plus, Trash2, TrendingUp, Users } from '@lucide/vue';
 import { onBeforeUnmount, onMounted, ref } from 'vue';
@@ -196,7 +197,7 @@ function deleteCampaign(c: { id: number; name: string }) {
 
         <ListSearchBar v-if="hasOrg" v-model="search" placeholder="Search campaigns…" @search="applyFilters">
             <template #filters>
-                <select
+                <AppSelect
                     v-model="statusFilter"
                     class="rounded-lg border border-border bg-card px-3 py-2 text-sm"
                     @change="applyFilters"
@@ -207,12 +208,12 @@ function deleteCampaign(c: { id: number; name: string }) {
                     <option value="active">Active</option>
                     <option value="paused">Paused</option>
                     <option value="completed">Completed</option>
-                </select>
+                </AppSelect>
             </template>
         </ListSearchBar>
 
-        <div v-if="hasOrg && campaigns.data.length === 0" class="flex flex-col items-center gap-4 rounded-xl border border-dashed border-border p-14 text-center">
-            <Megaphone class="h-10 w-10 text-muted-foreground/40" />
+        <div v-if="hasOrg && campaigns.data.length === 0" class="border border-border bg-card shadow-sm flex flex-col items-center gap-4 rounded-xl p-14 text-center">
+            <Megaphone class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
             <div>
                 <p class="font-semibold">No campaigns yet</p>
                 <p class="text-sm text-muted-foreground mt-1">Create a campaign, attach lead lists, build your sequence, then launch from the extension.</p>

@@ -344,7 +344,7 @@ function onEmailKeydown(event: KeyboardEvent) {
                                 <span class="text-foreground/70">({{ form.prospect_email }})</span>
                             </button>
 
-                            <div v-if="dayGroups.length === 0" class="rounded-xl border border-dashed border-border px-4 py-8 text-center">
+                            <div v-if="dayGroups.length === 0" class="border border-border bg-card shadow-sm rounded-xl px-4 py-8 text-center">
                                 <Calendar class="mx-auto mb-3 h-8 w-8 text-muted-foreground/50" />
                                 <p class="text-sm font-medium text-foreground">No open slots right now</p>
                                 <p class="mt-1 text-xs text-muted-foreground">

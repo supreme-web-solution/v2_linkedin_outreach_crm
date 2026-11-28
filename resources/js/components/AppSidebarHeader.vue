@@ -64,6 +64,11 @@ function submitSearch() {
 }
 
 function notificationHref(notification: AppNotification): string | null {
+    const href = notification.meta?.href;
+    if (typeof href === 'string' && href.startsWith('/')) {
+        return href;
+    }
+
     const callId = notification.meta?.call_id;
     if (notification.module === 'calls' && callId != null && callId !== '') {
         return `/calls/${callId}`;
@@ -166,7 +171,7 @@ function formatNotificationTime(at: string | null): string {
                                 class="flex items-start gap-3 px-4 py-3 text-left transition hover:bg-muted/40"
                             >
                                 <div class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-blue-500/10 text-blue-600">
-                                    <Phone v-if="item.module === 'calls'" class="size-3.5" />
+                                    <Phone v-if="item.module === 'calls' || item.module === 'ai_calling'" class="size-3.5" />
                                     <Bell v-else class="size-3.5" />
                                 </div>
                                 <div class="min-w-0 flex-1">

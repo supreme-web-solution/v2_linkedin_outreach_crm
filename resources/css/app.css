@@ -127,12 +127,12 @@
     --secondary: hsl(0 0% 92.1%);
     --secondary-foreground: hsl(0 0% 9%);
     --muted: hsl(0 0% 96.1%);
-    --muted-foreground: hsl(0 0% 45.1%);
+    --muted-foreground: hsl(0 0% 36%);
     --accent: hsl(214 95% 93%);
     --accent-foreground: hsl(221.2 83.2% 53.3%);
     --destructive: hsl(0 84.2% 60.2%);
     --destructive-foreground: hsl(0 0% 98%);
-    --border: hsl(0 0% 92.8%);
+    --border: hsl(0 0% 89%);
     --input: hsl(0 0% 89.8%);
     --ring: hsl(221.2 83.2% 53.3%);
     --chart-1: hsl(12 76% 61%);
@@ -164,7 +164,7 @@
     --secondary: hsl(0 0% 14.9%);
     --secondary-foreground: hsl(0 0% 98%);
     --muted: hsl(0 0% 16.08%);
-    --muted-foreground: hsl(0 0% 63.9%);
+    --muted-foreground: hsl(0 0% 72%);
     --accent: hsl(217.2 32.6% 17.5%);
     --accent-foreground: hsl(217.2 91.2% 59.8%);
     --destructive: hsl(0 84% 60%);
@@ -256,5 +256,31 @@
 
     100% {
         transform: scale(1);
+    }
+}
+
+/* Tables: a clear header band, readable rows and a hover state (individual tables can still override). */
+@layer base {
+    table thead tr {
+        background-color: color-mix(in srgb, var(--muted) 85%, transparent);
+    }
+
+    table thead th {
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        white-space: nowrap;
+    }
+
+    table tbody tr {
+        transition: background-color 0.12s;
+    }
+
+    table tbody tr:hover {
+        background-color: color-mix(in srgb, var(--muted) 55%, transparent);
+    }
+
+    table tbody tr + tr td,
+    table tbody tr + tr th {
+        border-top: 1px solid var(--border);
     }
 }

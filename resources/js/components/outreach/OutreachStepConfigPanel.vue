@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { computed } from 'vue';
 import { usePage } from '@inertiajs/vue3';
 import { Trash2 } from '@lucide/vue';
@@ -95,14 +96,14 @@ const prerequisiteWarning = computed(() =>
                     class="w-16 rounded-lg border border-amber-200 px-2 py-1 text-xs text-center"
                     @change="emit('updateField', 'value', +(($event.target as HTMLInputElement).value))"
                 />
-                <select
+                <AppSelect
                     :value="step.time"
                     class="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs"
                     @change="emit('updateField', 'time', ($event.target as HTMLSelectElement).value)"
                 >
                     <option value="hours">hours</option>
                     <option value="days">days</option>
-                </select>
+                </AppSelect>
             </div>
         </template>
 
@@ -226,13 +227,13 @@ const prerequisiteWarning = computed(() =>
             </div>
             <div class="flex flex-col gap-1">
                 <label class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Condition</label>
-                <select
+                <AppSelect
                     :value="step.condition ?? ''"
                     class="rounded-lg border border-orange-200 bg-white px-2 py-1.5 text-xs"
                     @change="emit('updateField', 'condition', ($event.target as HTMLSelectElement).value)"
                 >
                     <option v-for="opt in conditionOptions" :key="opt.key" :value="opt.key">{{ opt.label }}</option>
-                </select>
+                </AppSelect>
             </div>
             <div class="flex flex-col gap-1">
                 <label class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">

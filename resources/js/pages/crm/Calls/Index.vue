@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { Bell, Calendar, ChevronRight, Clock, Loader2, Phone, Search, Send, Settings, Sparkles, Users } from '@lucide/vue';
 import AppSelectionCheckbox from '@/components/AppSelectionCheckbox.vue';
@@ -499,9 +500,9 @@ const bookingLinksStepValid = computed(() => {
 });
 
 const stageMeta: Record<string, { label: string; color: string }> = {
-    engaged: { label: 'Engaged', color: 'border-blue-200 bg-blue-50/50' },
-    scheduling: { label: 'Scheduling', color: 'border-amber-200 bg-amber-50/50' },
-    booked: { label: 'Booked', color: 'border-green-200 bg-green-50/50' },
+    engaged: { label: 'Engaged', color: 'border-blue-200 bg-blue-50/50 dark:border-blue-900/60 dark:bg-blue-950/30' },
+    scheduling: { label: 'Scheduling', color: 'border-amber-200 bg-amber-50/50 dark:border-amber-900/60 dark:bg-amber-950/30' },
+    booked: { label: 'Booked', color: 'border-green-200 bg-green-50/50 dark:border-green-900/60 dark:bg-green-950/30' },
 };
 
 function saveSettings() {
@@ -768,8 +769,8 @@ watch(showUpcomingModal, (open) => {
             </div>
         </div>
 
-        <div v-if="hasOrg && !stats.in_pipeline" class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-12 text-center">
-            <Phone class="h-10 w-10 text-muted-foreground/40" />
+        <div v-if="hasOrg && !stats.in_pipeline" class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-xl p-12 text-center">
+            <Phone class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
             <p class="font-medium">No active call prospects</p>
             <p class="max-w-md text-sm text-muted-foreground">Start from a lead list with real LinkedIn profiles. Replies sync automatically — AI drafts your next message in the pipeline.</p>
             <div class="mt-2 flex flex-wrap justify-center gap-2">
@@ -958,7 +959,7 @@ watch(showUpcomingModal, (open) => {
                         </div>
                     </div>
 
-                    <div v-else class="flex min-h-0 flex-1 items-center justify-center rounded-lg border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                    <div v-else class="border border-border bg-card shadow-sm flex min-h-0 flex-1 items-center justify-center rounded-lg px-4 py-8 text-center text-sm text-muted-foreground">
                         Select at least one lead list above to browse and pick prospects.
                     </div>
                 </div>
@@ -1139,10 +1140,10 @@ watch(showUpcomingModal, (open) => {
                                 </div>
                                 <label class="grid gap-1 text-sm">
                                     <span class="font-medium">Target calendar</span>
-                                    <select v-model="settingsForm.calendar_id" class="rounded-lg border border-border bg-background px-3 py-2">
+                                    <AppSelect v-model="settingsForm.calendar_id" class="rounded-lg border border-border bg-background px-3 py-2">
                                         <option value="">Primary calendar (auto)</option>
                                         <option v-for="opt in calendarSelectOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                                    </select>
+                                    </AppSelect>
                                 </label>
                                 <label class="grid gap-1 text-sm">
                                     <span class="font-medium">Default call length (minutes)</span>
@@ -1150,7 +1151,7 @@ watch(showUpcomingModal, (open) => {
                                 </label>
                             </template>
                         </div>
-                        <p v-else class="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                        <p v-else class="border border-border bg-card shadow-sm rounded-lg px-4 py-6 text-center text-sm text-muted-foreground">
                             Connect
                             <Link href="/integrations" class="text-primary underline">Google Calendar or Outlook</Link>
                             under Integrations to configure calendar sync and availability.

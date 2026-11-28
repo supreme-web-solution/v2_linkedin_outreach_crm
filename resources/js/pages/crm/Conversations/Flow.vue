@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { ArrowLeft, ExternalLink, Info, Loader2, MessageSquare, Send, Sparkles, Trash2 } from '@lucide/vue';
 import { computed, ref } from 'vue';
@@ -252,23 +253,23 @@ const stageBadgeClass: Record<string, string> = {
 
         <ListSearchBar v-model="search" placeholder="Search prospects in this flow…" @search="applyFilters">
             <template #filters>
-                <select v-model="stageFilter" class="rounded-lg border border-border bg-card px-3 py-2 text-sm" @change="applyFilters">
+                <AppSelect v-model="stageFilter" class="rounded-lg border border-border bg-card px-3 py-2 text-sm" @change="applyFilters">
                     <option value="all">All stages</option>
                     <option value="engaged">Engaged</option>
                     <option value="scheduling">Scheduling</option>
                     <option value="booked">Booked</option>
-                </select>
-                <select v-model="statusFilter" class="rounded-lg border border-border bg-card px-3 py-2 text-sm" @change="applyFilters">
+                </AppSelect>
+                <AppSelect v-model="statusFilter" class="rounded-lg border border-border bg-card px-3 py-2 text-sm" @change="applyFilters">
                     <option value="all">All chat statuses</option>
                     <option value="active">Active</option>
                     <option value="read">Read</option>
                     <option value="archived">Archived</option>
-                </select>
+                </AppSelect>
             </template>
         </ListSearchBar>
 
-        <div v-if="prospects.data.length === 0" class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-12 text-center">
-            <MessageSquare class="h-10 w-10 text-muted-foreground/40" />
+        <div v-if="prospects.data.length === 0" class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-xl p-12 text-center">
+            <MessageSquare class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
             <p class="font-medium">No prospects match your filters</p>
             <p class="max-w-md text-sm text-muted-foreground">
                 <span v-if="stageFilter !== 'all' || search || statusFilter !== 'all'">Try clearing your filters.</span>

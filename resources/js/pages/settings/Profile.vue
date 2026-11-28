@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Form, Head, Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
@@ -69,14 +70,14 @@ defineProps<{
 
             <div class="grid gap-2">
                 <Label for="timezone">Timezone</Label>
-                <select
+                <AppSelect
                     id="timezone"
                     name="timezone"
                     class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
                     <option value="">Select timezone</option>
                     <option v-for="tz in timezones" :key="tz" :value="tz" :selected="tz === (profile.timezone ?? '')">{{ tz }}</option>
-                </select>
+                </AppSelect>
                 <InputError :message="errors.timezone" />
             </div>
 

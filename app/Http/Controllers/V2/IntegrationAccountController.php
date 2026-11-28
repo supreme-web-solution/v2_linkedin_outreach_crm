@@ -151,7 +151,7 @@ class IntegrationAccountController extends Controller
             Log::error('[Connect] Cookie connection failed', ['error' => $e->getMessage()]);
             $hint = $e instanceof UnipileException
                 ? ($e->context['hint'] ?? null)
-                : 'Check: (1) UNIPILE_BASE_URL=https://api.unipile.com/v2, (2) UNIPILE_API_KEY is a fresh Access Token, (3) Your li_at cookie is fresh.';
+                : 'Check that your LinkedIn session cookie is fresh, then try again. If it keeps failing, contact support.';
 
             return response()->json([
                 'message' => $e->getMessage(),
@@ -214,7 +214,7 @@ class IntegrationAccountController extends Controller
                         ?? Arr::get($hosted, 'hosted_auth_url');
 
                     return response()->json([
-                        'message' => 'Direct credentials login needs an active Unipile client session. Continue with secure redirect auth.',
+                        'message' => 'This account needs the secure LinkedIn sign-in. Continue to finish connecting.',
                         'hint' => 'Open auth_redirect_url and complete LinkedIn login there. After success, come back and click Re-detect Session.',
                         'error_code' => 'requires_hosted_auth',
                         'auth_redirect_url' => $authUrl,
@@ -223,14 +223,14 @@ class IntegrationAccountController extends Controller
                     Log::error('[Connect] Hosted auth fallback failed', ['error' => $hostedError->getMessage()]);
                     return response()->json([
                         'message' => $message,
-                        'hint' => 'Unipile credentials flow now requires hosted auth for this account, but hosted auth link creation failed. Check UNIPILE_BASE_URL/API key and retry.',
+                        'hint' => 'We could not open the secure LinkedIn sign-in. Please try again, or contact support.',
                     ], 422);
                 }
             }
 
             return response()->json([
                 'message' => $message,
-                'hint'    => 'Check: (1) UNIPILE_BASE_URL=https://api.unipile.com/v2, (2) UNIPILE_API_KEY is a fresh Access Token from Unipile Dashboard → Settings → API.',
+                'hint'    => 'Please try again in a moment. If it keeps failing, contact support.',
             ], 422);
         }
 
@@ -239,9 +239,9 @@ class IntegrationAccountController extends Controller
         if (! empty($result['mock']) || ! is_string($unipileAccountId) || $unipileAccountId === '') {
             return response()->json([
                 'message' => ! empty($result['mock'])
-                    ? 'UNIPILE_MOCK is enabled. Set UNIPILE_MOCK=false and configure UNIPILE_API_KEY / UNIPILE_BASE_URL, then reconnect.'
-                    : 'Unipile did not return a LinkedIn account id. Check UNIPILE_API_KEY and UNIPILE_BASE_URL.',
-                'hint' => 'Production must call Unipile for real. Your local .env already has UNIPILE_MOCK=false and a real API key — mirror that on Forge.',
+                    ? 'LinkedIn connections are switched off on this server. Contact support.'
+                    : 'LinkedIn did not confirm the connection. Please try again.',
+                'hint' => 'If this keeps failing, contact support.',
             ], 422);
         }
 

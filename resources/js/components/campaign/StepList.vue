@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 /**
  * Legacy vertical step list — kept for reference; campaign builder uses CampaignFlowCanvas.
  * Re-exports shared types for backward compatibility.
@@ -153,12 +154,12 @@ function pickDelay(afterIdx: number) {
                     <input type="number" :value="step.value" min="1" max="365"
                         @change="updateField(idx, 'value', +($event.target as HTMLInputElement).value)"
                         class="w-16 rounded-lg border border-amber-200 px-2 py-1 text-xs text-center" />
-                    <select :value="step.time"
+                    <AppSelect :value="step.time"
                         @change="updateField(idx, 'time', ($event.target as HTMLSelectElement).value)"
                         class="rounded-lg border border-amber-200 px-2 py-1 text-xs bg-white">
                         <option value="hours">hours</option>
                         <option value="days">days</option>
-                    </select>
+                    </AppSelect>
                 </div>
             </template>
 
@@ -245,11 +246,11 @@ function pickDelay(afterIdx: number) {
                     :style="{ borderColor: actionMeta(step.value).border, minWidth: '220px' }">
                     <div class="flex flex-col gap-1">
                         <label class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide">Action type</label>
-                        <select :value="step.value"
+                        <AppSelect :value="step.value"
                             @change="updateField(idx, 'value', ($event.target as HTMLSelectElement).value)"
                             class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-400/20">
                             <option v-for="a in ACTIONS" :key="a.value" :value="a.value">{{ a.label }}</option>
-                        </select>
+                        </AppSelect>
                     </div>
                     <template v-if="step.value === 'message' || step.value === 'send-invite'">
                         <div class="flex flex-col gap-1">

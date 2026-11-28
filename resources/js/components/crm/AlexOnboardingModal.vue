@@ -317,7 +317,7 @@ async function connectChannel(conn: Connection): Promise<void> {
                 : '';
             chat.value.push({
                 role: 'assistant',
-                content: `Couldn't open **${conn.label}** connect right now. ${data.message ?? 'Unipile connection failed.'}${hint}`,
+                content: `Couldn't open **${conn.label}** connect right now. ${data.message ?? 'Please try again in a moment.'}${hint}`,
             });
             return;
         }
@@ -584,7 +584,7 @@ function formatChannelList(labels: string[]): string {
 
 function connectFollowUp(label: string, connected: boolean): string {
     if (!connected) {
-        return `**${label}** connection finished on Unipile — if Done doesn't show yet, tap Refresh.`;
+        return `**${label}** connection finished — if Done doesn't show yet, tap Refresh.`;
     }
 
     const progress = status.value.required_progress;

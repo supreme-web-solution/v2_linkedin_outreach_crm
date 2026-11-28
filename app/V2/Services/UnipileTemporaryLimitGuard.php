@@ -241,7 +241,7 @@ class UnipileTemporaryLimitGuard
             return [
                 'status' => 'failed_temporary',
                 'next_run_at' => null,
-                'error_message' => "{$label} provider (Unipile) stayed unavailable after {$hits} retries. Resume the campaign when the provider is healthy — this is not a copy or list problem.",
+                'error_message' => "{$label} stayed unavailable after {$hits} retries. Resume the campaign when the provider is healthy — this is not a copy or list problem.",
                 'payload' => [
                     'reason' => 'temporary_provider_outage_exhausted',
                     'escalated' => true,
@@ -305,7 +305,7 @@ class UnipileTemporaryLimitGuard
         } elseif ($active) {
             $outageHits = $this->outageHits($userId, $activeAction);
             if ($outageHits > 0) {
-                $message = $label.' provider is temporarily unavailable (Unipile). We retry automatically'
+                $message = $label.' is temporarily unavailable. We retry automatically'
                     .($resumeAt ? ' around '.$resumeAt->format('g:i A') : '')
                     .' — not a problem with your message or list.';
             } else {

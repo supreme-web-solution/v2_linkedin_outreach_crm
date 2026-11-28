@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { AlertCircle, CheckCircle2, ChevronDown, ExternalLink, Mail, RefreshCw, Trash2 } from '@lucide/vue';
 import OutreachChannelIcon from '@/components/outreach/OutreachChannelIcon.vue';
@@ -535,9 +536,9 @@ function removeEsp(id: number, provider: string) {
                     <div class="grid gap-3 sm:grid-cols-2">
                         <label class="grid gap-1 text-sm">
                             <span class="font-medium">Provider</span>
-                            <select v-model="espForm.provider" class="rounded-lg border border-border bg-background px-3 py-2">
+                            <AppSelect v-model="espForm.provider" class="rounded-lg border border-border bg-background px-3 py-2">
                                 <option v-for="p in espProviders" :key="p.key" :value="p.key">{{ p.label }}</option>
-                            </select>
+                            </AppSelect>
                         </label>
                         <label class="grid gap-1 text-sm">
                             <span class="font-medium">API key</span>

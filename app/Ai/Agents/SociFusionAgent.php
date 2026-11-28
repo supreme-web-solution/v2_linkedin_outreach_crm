@@ -30,7 +30,10 @@ use App\Ai\Tools\GetSalesBriefTool;
 use App\Ai\Tools\GetWeeklySalesBriefTool;
 use App\Ai\Tools\LetAiExecuteTool;
 use App\Ai\Tools\OptimizeCampaignTool;
+use App\Ai\Tools\GetAiCallingStatusTool;
+use App\Ai\Tools\PauseAiCallingCampaignTool;
 use App\Ai\Tools\PauseOutreachCampaignTool;
+use App\Ai\Tools\StartAiCallingCampaignTool;
 use App\Ai\Tools\PostCallCrmUpdateTool;
 use App\Ai\Tools\PrepareCompetitorHarvestTool;
 use App\Ai\Tools\PrepareEnrichmentTool;
@@ -171,6 +174,9 @@ class SociFusionAgent implements Agent, Conversational, HasTools
             new PostCallCrmUpdateTool($this->context),
             new ActivateOutreachCampaignTool($this->context),
             new PauseOutreachCampaignTool($this->context),
+            new GetAiCallingStatusTool($this->context),
+            new PauseAiCallingCampaignTool($this->context),
+            new StartAiCallingCampaignTool($this->context),
             new DeleteCampaignTool($this->context),
             new DeleteResourceTool($this->context),
         ];

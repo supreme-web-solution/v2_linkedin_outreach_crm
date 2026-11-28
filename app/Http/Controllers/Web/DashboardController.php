@@ -87,6 +87,7 @@ class DashboardController extends Controller
 
         return Inertia::render('Dashboard', [
             'stats' => $stats->forUser($user),
+            'aiCalling' => $orgId > 0 ? app(\App\V2\Voice\VoiceTracking::class)->dashboardSummary($orgId) : null,
             'acquisitionFunnel' => $funnel->forUser($user),
             'acquisitionExperiment' => $orgId > 0 ? $experiment->activeExperiment($user, $orgId) : null,
             'recentActivity' => $recentActivity,

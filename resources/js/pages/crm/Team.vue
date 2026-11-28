@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { Mail, RefreshCw, Shield, Trash2, UserPlus, Users2 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
@@ -209,9 +210,9 @@ function switchOrg(orgId: number) {
                 </label>
                 <label class="grid gap-1 text-sm md:col-span-1">
                     <span class="font-medium">Role template</span>
-                    <select v-model="inviteForm.template" class="rounded-lg border border-border bg-background px-3 py-2">
+                    <AppSelect v-model="inviteForm.template" class="rounded-lg border border-border bg-background px-3 py-2">
                         <option v-for="t in templates.filter((x) => x.key !== 'owner')" :key="t.key" :value="t.key">{{ t.label }}</option>
-                    </select>
+                    </AppSelect>
                 </label>
                 <div class="flex items-end gap-2 md:col-span-1">
                     <button type="submit" class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground" :disabled="inviteForm.processing">Send invite</button>
@@ -263,14 +264,14 @@ function switchOrg(orgId: number) {
                         </td>
                         <td class="px-4 py-3">
                             <template v-if="canManage && !m.is_self && m.role !== 'owner'">
-                                <select
+                                <AppSelect
                                     v-if="editingMember === m.id"
                                     class="rounded border border-border bg-background px-2 py-1 text-xs"
                                     :value="m.template"
                                     @change="updateMemberTemplate(m.id, ($event.target as HTMLSelectElement).value)"
                                 >
                                     <option v-for="t in templates.filter((x) => x.key !== 'owner')" :key="t.key" :value="t.key">{{ t.label }}</option>
-                                </select>
+                                </AppSelect>
                                 <button v-else type="button" class="text-xs text-primary hover:underline" @click="editingMember = m.id">{{ templateLabel(m.template) }}</button>
                             </template>
                             <span v-else class="text-xs text-muted-foreground">{{ templateLabel(m.template) }}</span>

@@ -3,6 +3,9 @@ import { Link, usePage } from '@inertiajs/vue3';
 import {
     AlertTriangle,
     BarChart3,
+    Bell,
+    Coins,
+    Settings,
     Bot,
     Building2,
     Calendar,
@@ -75,6 +78,19 @@ const outreachItems = computed<NavItem[]>(() => {
             ],
         },
         { title: 'Auto-Responses', href: '/auto-responses', icon: Bot },
+        ...(page.props.aiCallingEnabled ? [{
+            title: 'AI Calling',
+            icon: Phone,
+            children: [
+                { title: 'Overview', href: '/ai-calling', icon: Phone },
+                { title: 'Voice Agents', href: '/ai-calling/agents', icon: Bot },
+                { title: 'Campaigns', href: '/ai-calling/campaigns', icon: Megaphone },
+                { title: 'Appointments', href: '/ai-calling/appointments', icon: Calendar },
+                { title: 'Call History', href: '/ai-calling/history', icon: MessageSquare },
+                { title: 'Credits', href: '/ai-calling/credits', icon: Coins },
+                { title: 'Activity Log', href: '/ai-calling/activity', icon: Bell },
+            ],
+        }] : []),
         {
             title: 'Call Inbox',
             icon: Phone,
@@ -138,6 +154,8 @@ const adminNavItems = computed<NavItem[]>(() => {
     ];
     if (isPlatformAdmin.value) {
         items.push({ title: 'Users', href: '/admin/users', icon: Users });
+        items.push({ title: 'AI Calling settings', href: '/admin/ai-calling-settings', icon: Settings });
+        items.push({ title: 'AI Calling credits', href: '/admin/ai-calling-credits', icon: Coins });
         items.push({ title: 'Soci errors', href: '/admin/ai-errors', icon: AlertTriangle });
     }
     return items;

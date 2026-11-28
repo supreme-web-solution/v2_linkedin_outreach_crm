@@ -103,7 +103,7 @@ function askAlex(starter: string) {
             </div>
         </div>
 
-        <div v-if="!items.length" class="flex flex-col items-center gap-2 rounded-xl border border-dashed p-12 text-center text-muted-foreground">
+        <div v-if="!items.length" class="border border-border bg-card shadow-sm flex flex-col items-center gap-2 rounded-xl p-12 text-center text-muted-foreground">
             <PauseCircle class="size-10 opacity-40" />
             <p class="text-sm">No one in nurture yet.</p>
             <p class="max-w-sm text-xs">

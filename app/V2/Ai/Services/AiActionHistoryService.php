@@ -189,6 +189,9 @@ class AiActionHistoryService
     {
         return match ($tool) {
             'pause_outreach_campaign' => 'Paused campaign',
+            'pause_ai_calling_campaign' => 'Paused AI Calling campaign',
+            'start_ai_calling_campaign' => 'Started AI Calling campaign',
+            'get_ai_calling_status' => 'Checked AI Calling status',
             'activate_outreach_campaign' => 'Activated campaign',
             'move_lead_to_nurture' => 'Moved lead to nurture',
             'send_inbox_reply' => 'Sent inbox reply',

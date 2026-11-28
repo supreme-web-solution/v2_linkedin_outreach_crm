@@ -115,7 +115,8 @@ abstract class GatedTool implements Tool
                 $action = match ($this->toolName()) {
                     'delete_campaign', 'delete_resource' => 'delete_requested',
                     'activate_outreach_campaign' => 'campaign_activated',
-                    'pause_outreach_campaign' => 'campaign_paused',
+                    'pause_outreach_campaign', 'pause_ai_calling_campaign' => 'campaign_paused',
+                    'start_ai_calling_campaign' => 'campaign_activated',
                     'send_inbox_reply' => 'inbox_reply_sent',
                     'book_meeting' => 'meeting_booked',
                     'draft_campaign_plan', 'draft_cold_outbound', 'propose_strategy' => 'campaign_staged',

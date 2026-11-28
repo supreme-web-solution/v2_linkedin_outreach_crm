@@ -114,7 +114,7 @@ function formatMiniUpdatedAt(iso: string): string {
                     </div>
                 </div>
 
-                <div v-else class="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card/50 p-10 text-center">
+                <div v-else class="border border-border bg-card shadow-sm flex flex-col items-center gap-3 rounded-2xl p-10 text-center">
                     <div class="flex size-14 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-400 to-blue-600 text-white shadow-sm ring-4 ring-blue-500/10">
                         <BarChart3 class="size-7 stroke-[1.75]" />
                     </div>

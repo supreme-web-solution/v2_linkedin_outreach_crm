@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { ArrowLeft, Bell, Calendar, CheckCircle2, Copy, Info, Loader2, MessageSquare, Send, Sparkles, Video, X, XCircle } from '@lucide/vue';
 import AppToolbarButton from '@/components/crm/AppToolbarButton.vue';
@@ -334,7 +335,7 @@ const stageLabel: Record<string, string> = {
                         </div>
                         <div
                             v-else
-                            class="flex max-w-sm flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card/80 px-6 py-8 text-center shadow-sm"
+                            class="border border-border bg-card shadow-sm flex max-w-sm flex-col items-center gap-3 rounded-2xl px-6 py-8 text-center"
                         >
                             <div class="flex h-14 w-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
                                 <MessageSquare class="h-7 w-7" />
@@ -453,12 +454,12 @@ const stageLabel: Record<string, string> = {
                         <form v-if="showLinkExisting" class="mt-2 flex flex-wrap items-end gap-2" @submit.prevent="linkConversation">
                             <label class="grid min-w-[200px] flex-1 gap-1 text-sm">
                                 <span class="text-xs text-muted-foreground">Matching threads for this prospect</span>
-                                <select v-model="linkForm.conversation_id" class="rounded-lg border border-border bg-background px-3 py-2 text-sm">
+                                <AppSelect v-model="linkForm.conversation_id" class="rounded-lg border border-border bg-background px-3 py-2 text-sm">
                                     <option value="">Select a thread…</option>
                                     <option v-for="c in suggestedConversations" :key="c.id" :value="String(c.id)">
                                         {{ conversationLabel(c) }}
                                     </option>
-                                </select>
+                                </AppSelect>
                             </label>
                             <button
                                 type="submit"

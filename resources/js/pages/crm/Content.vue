@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, watch } from 'vue';
 import { AlertCircle, ChevronLeft, Clock, Copy, Edit2, Eye, FileText, Image as ImageIcon, Lightbulb, Loader2, PenLine, Rocket, Save, Send, Sparkles, Trash2, Type, Upload, Video, X } from '@lucide/vue';
@@ -626,7 +627,7 @@ async function rewrite(mode: 'shorten' | 'expand') {
                 <div class="mt-4">
                     <ListSearchBar v-model="postSearch" placeholder="Search posts…" @search="applyPostFilters">
                         <template #filters>
-                            <select
+                            <AppSelect
                                 v-model="postStatusFilter"
                                 class="rounded-lg border border-border bg-card px-3 py-2 text-sm"
                                 @change="applyPostFilters"
@@ -637,13 +638,13 @@ async function rewrite(mode: 'shorten' | 'expand') {
                                 <option value="ready_to_publish">Ready</option>
                                 <option value="published">Published</option>
                                 <option value="failed">Failed</option>
-                            </select>
+                            </AppSelect>
                         </template>
                     </ListSearchBar>
                 </div>
 
-                <div v-if="posts.data.length === 0" class="mt-4 flex flex-col items-center gap-4 rounded-xl border border-dashed border-border p-14 text-center">
-                    <FileText class="h-10 w-10 text-muted-foreground/40" />
+                <div v-if="posts.data.length === 0" class="border border-border bg-card shadow-sm mt-4 flex flex-col items-center gap-4 rounded-xl p-14 text-center">
+                    <FileText class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
                     <div>
                         <p class="font-semibold">{{ hasActiveFilters ? 'No posts match this view' : 'No posts yet' }}</p>
                         <p class="mt-1 max-w-md text-sm text-muted-foreground">
@@ -828,18 +829,18 @@ async function rewrite(mode: 'shorten' | 'expand') {
                         <div class="space-y-2">
                             <input v-model="aiTopic" class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:border-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20" placeholder="Topic or idea" />
                             <div class="grid grid-cols-2 gap-2">
-                                <select v-model="aiStyle" class="rounded-lg border border-border bg-background px-2 py-2 text-sm">
+                                <AppSelect v-model="aiStyle" class="rounded-lg border border-border bg-background px-2 py-2 text-sm">
                                     <option value="professional">Professional</option>
                                     <option value="casual">Casual</option>
                                     <option value="motivational">Motivational</option>
                                     <option value="educational">Educational</option>
                                     <option value="storytelling">Storytelling</option>
-                                </select>
-                                <select v-model="aiLength" class="rounded-lg border border-border bg-background px-2 py-2 text-sm">
+                                </AppSelect>
+                                <AppSelect v-model="aiLength" class="rounded-lg border border-border bg-background px-2 py-2 text-sm">
                                     <option value="short">Short</option>
                                     <option value="medium">Medium</option>
                                     <option value="long">Long</option>
-                                </select>
+                                </AppSelect>
                             </div>
                             <AppToolbarButton class="w-full" :disabled="aiLoading || imageLoading || !aiConfigured || !aiTopic.trim()" @click="generateAi">
                                 <Loader2 v-if="aiLoading" class="h-4 w-4 animate-spin" />

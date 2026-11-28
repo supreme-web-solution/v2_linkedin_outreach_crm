@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import {
@@ -564,7 +565,7 @@ function toggleStatus() {
                         <h2 class="text-sm font-semibold">Leads ({{ leads.total }})</h2>
                         <ListSearchBar v-model="leadSearch" placeholder="Search leads…" @search="applyLeadFilters">
                             <template #filters>
-                                <select
+                                <AppSelect
                                     v-model="leadStatusFilter"
                                     class="rounded-lg border border-border bg-card px-3 py-2 text-sm"
                                     @change="applyLeadFilters"
@@ -575,13 +576,13 @@ function toggleStatus() {
                                     <option value="done">Done</option>
                                     <option value="error">Error</option>
                                     <option value="skipped">Skipped</option>
-                                </select>
+                                </AppSelect>
                             </template>
                         </ListSearchBar>
                     </div>
 
                     <div v-if="leads.data.length === 0" class="flex flex-col items-center gap-3 p-8 text-center">
-                        <Users class="h-8 w-8 text-muted-foreground/40" />
+                        <Users class="size-12 rounded-2xl border border-border bg-white p-3 text-primary shadow-sm dark:bg-muted" />
                         <p class="text-sm font-medium">No leads yet</p>
                     </div>
 
