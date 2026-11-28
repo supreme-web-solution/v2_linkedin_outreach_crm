@@ -18,13 +18,13 @@ class VoiceNumberService
         private readonly VoiceProviderInterface $provider,
     ) {}
 
-    /** Free numbers this customer can pick (active on the account, not used by any workspace). @return list<array{e164: string, country: string}> */
+    /** Free numbers this customer can pick (this app's, not used by any workspace). @return list<array{e164: string, country: string}> */
     public function freeNumbers(int $organizationId): array
     {
         $this->requireConfigured();
         $taken = VoicePhoneNumber::query()->whereIn('status', ['active', 'connecting'])->pluck('e164')->all();
 
-        return collect($this->zernio->listNumbers())
+        return collect($this->appNumbers())
             ->reject(fn ($n) => in_array($n['e164'], $taken, true))
             ->map(fn ($n) => ['e164' => $n['e164'], 'country' => $n['country']])
             ->values()->all();
@@ -36,7 +36,7 @@ class VoiceNumberService
         $this->requireConfigured();
         $this->assertCanAdd($organizationId, $e164);
 
-        $match = collect($this->zernio->listNumbers())->firstWhere('e164', $e164);
+        $match = collect($this->appNumbers())->firstWhere('e164', $e164);
         if (! $match) {
             throw new NumberSetupException('That number is not available. Pick one from the list.');
         }
@@ -67,6 +67,14 @@ class VoiceNumberService
         }
 
         return $this->connect($organizationId, $bought['e164'], $bought['id'], $label);
+    }
+
+    /** Carrier numbers that belong to this app. @return list<array{id: string, e164: string, country: string}> */
+    private function appNumbers(): array
+    {
+        return $this->zernio->listNumbers(
+            VoicePhoneNumber::query()->whereNotNull('zernio_number_id')->pluck('zernio_number_id')->map(fn ($id) => (string) $id)->all(),
+        );
     }
 
     private function assertCanAdd(int $organizationId, string $e164): void

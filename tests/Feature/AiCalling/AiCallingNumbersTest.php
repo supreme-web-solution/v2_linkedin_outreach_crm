@@ -41,14 +41,19 @@ class AiCallingNumbersTest extends TestCase
             'zernio.com/api/v1/phone-numbers/*/sip-trunk' => Http::response([], 200),
             'zernio.com/api/v1/phone-numbers/*/voice' => Http::response(['enabled' => false], 200),
             'zernio.com/api/v1/phone-numbers' => Http::response(['numbers' => [
-                ['_id' => 'num_A', 'phoneNumber' => '+14155550100', 'status' => 'active', 'country' => 'US'],
-                ['_id' => 'num_B', 'phoneNumber' => '+14155550101', 'status' => 'active', 'country' => 'US'],
-                ['_id' => 'num_C', 'phoneNumber' => '+14155550102', 'status' => 'releasing', 'country' => 'US'],
+                ['_id' => 'num_A', 'phoneNumber' => '+14155550100', 'status' => 'active', 'country' => 'US', 'profileId' => ['_id' => 'prof_app', 'name' => 'Socifusion']],
+                ['_id' => 'num_B', 'phoneNumber' => '+14155550101', 'status' => 'active', 'country' => 'US', 'profileId' => 'prof_app'],
+                ['_id' => 'num_C', 'phoneNumber' => '+14155550102', 'status' => 'releasing', 'country' => 'US', 'profileId' => 'prof_app'],
+                // Other products on the same account.
+                ['_id' => 'num_X', 'phoneNumber' => '+14155550103', 'status' => 'active', 'country' => 'US', 'profileId' => ['_id' => 'prof_other', 'name' => 'Someone else']],
+                ['_id' => 'num_Y', 'phoneNumber' => '+14155550104', 'status' => 'active', 'country' => 'US', 'profileId' => 'prof_default'],
+                ['_id' => 'num_Z', 'phoneNumber' => '+14155550105', 'status' => 'active', 'country' => 'US'],
             ]], 200),
             'api.retellai.com/import-phone-number' => Http::response(['phone_number' => 'x'], 201),
-            'zernio.com/api/v1/profiles' => Http::response(['profiles' => [
-                ['_id' => 'prof_other', 'name' => 'Someone else', 'isDefault' => false],
+            'zernio.com/api/v1/profiles*' => Http::response(['profiles' => [
                 ['_id' => 'prof_default', 'name' => 'Default', 'isDefault' => true],
+                ['_id' => 'prof_other', 'name' => 'Someone else', 'isDefault' => false],
+                ['_id' => 'prof_app', 'name' => 'Socifusion', 'isDefault' => false],
             ]], 200),
         ]);
     }
@@ -118,8 +123,9 @@ class AiCallingNumbersTest extends TestCase
 
         $this->assertSame('num_NEW', VoicePhoneNumber::query()->where('e164', '+442071234567')->value('zernio_number_id'));
         $this->assertTrue(VoiceAuditLog::query()->where('action', 'number_connected')->exists());
-        // The default profile is looked up and sent without anyone typing it.
-        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && $r['profileId'] === 'prof_default');
+        // This app's profile is looked up and sent without anyone typing it.
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && $r['profileId'] === 'prof_app');
+        Http::assertNotSent(fn ($r) => $r->method() === 'POST' && str_contains($r->url(), '/v1/profiles'));
     }
 
     public function test_a_configured_profile_is_used_without_a_lookup(): void
@@ -132,12 +138,78 @@ class AiCallingNumbersTest extends TestCase
         $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])->assertSessionHas('success');
 
         Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && $r['profileId'] === 'prof_chosen');
-        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/v1/profiles'));
+        Http::assertNotSent(fn ($r) => str_contains($r->url(), '/v1/profiles'));
     }
 
-    public function test_nothing_is_bought_without_a_profile(): void
+    public function test_another_products_number_cannot_be_picked(): void
     {
-        $this->fakeCarrier(['zernio.com/api/v1/profiles' => Http::response(['profiles' => [['_id' => 'prof_x', 'isDefault' => false]]], 200)]);
+        $this->fakeCarrier();
+
+        foreach (['+14155550103', '+14155550104', '+14155550105'] as $notOurs) {
+            $this->actingAs($this->user)->post('/ai-calling/numbers', ['e164' => $notOurs])
+                ->assertSessionHas('error', 'That number is not available. Pick one from the list.');
+        }
+
+        // Nothing on the carrier account was changed.
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+        $this->assertSame(0, VoicePhoneNumber::query()->count());
+    }
+
+    public function test_a_number_this_app_already_has_on_record_stays_available(): void
+    {
+        $this->fakeCarrier();
+        VoicePhoneNumber::query()->create(['organization_id' => $this->org->id, 'e164' => '+14155550104', 'zernio_number_id' => 'num_Y', 'status' => 'error']);
+
+        $res = $this->actingAs($this->user)->getJson('/ai-calling/numbers/free')->assertOk();
+
+        $this->assertSame(['+14155550100', '+14155550101', '+14155550104'], collect($res->json('numbers'))->pluck('e164')->all());
+    }
+
+    public function test_before_the_profile_exists_the_list_is_empty_and_nothing_is_created(): void
+    {
+        $this->fakeCarrier(['zernio.com/api/v1/profiles*' => Http::response(['profiles' => [['_id' => 'prof_default', 'name' => 'Default', 'isDefault' => true]]], 200)]);
+
+        $this->actingAs($this->user)->getJson('/ai-calling/numbers/free')->assertOk()->assertJson(['numbers' => []]);
+
+        Http::assertNotSent(fn ($r) => $r->method() !== 'GET');
+    }
+
+    public function test_the_first_purchase_creates_this_apps_profile(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/profiles*' => fn ($r) => $r->method() === 'POST'
+                ? Http::response(['message' => 'ok', 'profile' => ['_id' => 'prof_new', 'name' => 'Socifusion']], 201)
+                : Http::response(['profiles' => [['_id' => 'prof_default', 'name' => 'Default', 'isDefault' => true]]], 200),
+            'zernio.com/api/v1/phone-numbers/purchase' => Http::response(['phoneNumber' => ['id' => 'num_NEW', 'phoneNumber' => '+442071234567']], 200),
+        ]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])->assertSessionHas('success');
+
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/v1/profiles') && $r['name'] === 'Socifusion');
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && $r['profileId'] === 'prof_new');
+    }
+
+    public function test_a_profile_created_in_the_meantime_is_reused(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/profiles*' => fn ($r) => $r->method() === 'POST'
+                ? Http::response(['code' => 'profile_name_conflict', 'details' => ['existingProfileId' => 'prof_raced']], 409)
+                : Http::response(['profiles' => []], 200),
+            'zernio.com/api/v1/phone-numbers/purchase' => Http::response(['phoneNumber' => ['id' => 'num_NEW', 'phoneNumber' => '+442071234567']], 200),
+        ]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])->assertSessionHas('success');
+
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && $r['profileId'] === 'prof_raced');
+    }
+
+    public function test_nothing_is_bought_when_the_profile_cannot_be_created(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/profiles*' => fn ($r) => $r->method() === 'POST'
+                ? Http::response(['error' => 'Profile limit exceeded'], 403)
+                : Http::response(['profiles' => []], 200),
+        ]);
 
         $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])
             ->assertSessionHas('error', 'We could not set up that number right now. Please try again, or contact support.');

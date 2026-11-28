@@ -116,16 +116,28 @@ class ZernioVoiceClient
     }
 
     /**
-     * Numbers on the carrier account that can place calls now.
+     * This app's numbers that can place calls now. The carrier account is shared with
+     * other products, so a number counts only when it is filed under this app's
+     * profile, or when this app already has it on record.
      *
+     * @param  list<string>  $recordedIds  carrier IDs this app has on record
      * @return list<array{id: string, e164: string, country: string}>
      */
-    public function listNumbers(): array
+    public function listNumbers(array $recordedIds = []): array
     {
+        $profileId = $this->findProfileId();
+        if ($profileId === null && $recordedIds === []) {
+            return [];
+        }
+
         $res = $this->check($this->http()->get('/v1/phone-numbers'), 'list numbers');
         $out = [];
         foreach ((array) ($res['numbers'] ?? []) as $n) {
-            if (($n['status'] ?? '') === 'active' && filled($n['_id'] ?? null) && filled($n['phoneNumber'] ?? null)) {
+            // The owner comes back as { _id, name }, or as a bare ID.
+            $owner = data_get($n, 'profileId._id') ?? data_get($n, 'profileId');
+            $ours = ($profileId !== null && $owner === $profileId) || in_array((string) ($n['_id'] ?? ''), $recordedIds, true);
+
+            if ($ours && ($n['status'] ?? '') === 'active' && filled($n['_id'] ?? null) && filled($n['phoneNumber'] ?? null)) {
                 $out[] = ['id' => (string) $n['_id'], 'e164' => (string) $n['phoneNumber'], 'country' => (string) ($n['country'] ?? '')];
             }
         }
@@ -146,23 +158,48 @@ class ZernioVoiceClient
             ->values()->all();
     }
 
-    /**
-     * The profile new numbers are filed under: the configured one, otherwise the
-     * account's default profile, looked up when a number is bought.
-     */
-    public function profileId(): string
+    /** This app's own profile: the configured one, otherwise found by name. Null until it exists. */
+    private function findProfileId(): ?string
     {
         if (filled($configured = config('ai_calling.zernio.profile_id'))) {
             return (string) $configured;
         }
 
-        $res = $this->check($this->http()->get('/v1/profiles'), 'list profiles');
-        $id = (string) data_get(collect((array) ($res['profiles'] ?? []))->firstWhere('isDefault', true), '_id', '');
+        $name = $this->profileName();
+        $res = $this->check($this->http()->get('/v1/profiles', ['name' => $name, 'includeOverLimit' => 'true']), 'list profiles');
+        // Match the name here too, so another product's profile can never be picked.
+        $match = collect((array) ($res['profiles'] ?? []))->first(fn ($p) => ($p['name'] ?? null) === $name);
+
+        return filled($match['_id'] ?? null) ? (string) $match['_id'] : null;
+    }
+
+    /** The profile new numbers are filed under, created the first time it is needed. */
+    private function ensureProfileId(): string
+    {
+        if ($found = $this->findProfileId()) {
+            return $found;
+        }
+
+        $response = $this->http()->post('/v1/profiles', [
+            'name' => $this->profileName(), 'description' => 'Phone numbers for this app only.',
+        ]);
+
+        // Created by another request in the meantime.
+        if ($response->status() === 409 && filled($existing = $response->json('details.existingProfileId'))) {
+            return (string) $existing;
+        }
+
+        $id = (string) data_get($this->check($response, 'create profile'), 'profile._id', '');
         if ($id === '') {
-            throw new RuntimeException('Zernio has no default profile. Mark one as default, or set ZERNIO_PROFILE_ID.');
+            throw new RuntimeException('Zernio create profile returned no id');
         }
 
         return $id;
+    }
+
+    private function profileName(): string
+    {
+        return (string) config('ai_calling.zernio.profile_name');
     }
 
     /**
@@ -173,7 +210,7 @@ class ZernioVoiceClient
     public function purchase(string $e164, string $country, string $intentId): array
     {
         $response = $this->http()->post('/v1/phone-numbers/purchase', [
-            'profileId' => $this->profileId(),
+            'profileId' => $this->ensureProfileId(),
             'phoneNumber' => $e164, 'country' => strtoupper($country), 'connectWhatsapp' => false, 'purchaseIntentId' => $intentId,
         ]);
         $res = $this->check($response, 'buy number');

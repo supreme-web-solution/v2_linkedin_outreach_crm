@@ -169,7 +169,8 @@ class AiCallingSettingsTest extends TestCase
         [, $org] = $this->orgWithOwner();
         VoicePhoneNumber::query()->create(['organization_id' => $org->id, 'e164' => '+14155550100', 'status' => 'active']);
         VoiceSetting::query()->create(['organization_id' => $org->id, 'max_numbers' => 5]);
-        Http::fake(['zernio.com/api/v1/phone-numbers' => Http::response(['numbers' => [['_id' => 'n1', 'phoneNumber' => '+14155550199', 'status' => 'active']]]),
+        Http::fake(['zernio.com/api/v1/phone-numbers' => Http::response(['numbers' => [['_id' => 'n1', 'phoneNumber' => '+14155550199', 'status' => 'active', 'profileId' => 'prof_app']]]),
+            'zernio.com/api/v1/profiles*' => Http::response(['profiles' => [['_id' => 'prof_app', 'name' => 'Socifusion']]]),
             'zernio.com/api/v1/phone-numbers/sip-trunks' => Http::response(['id' => 't1', 'termination' => ['uri' => 'x', 'username' => 'u'], 'digestPassword' => 'p']),
             'zernio.com/api/v1/phone-numbers/*/sip-trunk' => Http::response([]),
             'zernio.com/api/v1/phone-numbers/*/voice' => Http::response([]),
