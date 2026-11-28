@@ -64,7 +64,8 @@ class UnipileCreatePostTest extends TestCase
             return is_array($attachment)
                 && ($attachment['filename'] ?? null) === 'test.jpg'
                 && ($attachment['content_type'] ?? null) === 'image/jpeg'
-                && ($attachment['data'] ?? null) === base64_encode('fake-image-bytes');
+                && ($attachment['content'] ?? null) === base64_encode('fake-image-bytes')
+                && ! array_key_exists('data', $attachment);
         });
     }
 }

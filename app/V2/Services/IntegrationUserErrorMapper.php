@@ -10,19 +10,53 @@ class IntegrationUserErrorMapper
 {
     public static function forConnection(Throwable $exception, ?string $channelLabel = null): string
     {
+        $message = self::customerMessage($exception, $channelLabel);
+
+        // Platform admins also see what the service actually said.
+        if ($exception instanceof UnipileException && ($user = auth()->user()) && app(EntitlementService::class)->isPlatformAdmin($user)) {
+            $response = is_array($exception->context['response'] ?? null) ? $exception->context['response'] : [];
+            $said = trim(implode(' — ', array_filter([
+                (string) ($response['title'] ?? ''),
+                (string) ($response['detail'] ?? ''),
+            ]))) ?: $exception->getMessage();
+
+            $message .= ' (Admin detail: HTTP '.$exception->statusCode.', '.mb_substr($said, 0, 240).')';
+        }
+
+        return $message;
+    }
+
+    private static function customerMessage(Throwable $exception, ?string $channelLabel): string
+    {
         $channel = $channelLabel !== null && $channelLabel !== ''
             ? $channelLabel
             : 'This channel';
 
         if ($exception instanceof UnipileException) {
-            $type = (string) ($exception->context['error_code'] ?? '');
-            if ($type === '' && is_array($exception->context['response'] ?? null)) {
-                $type = (string) ($exception->context['response']['type'] ?? '');
-            }
-
+            $type = $exception->type();
             $status = $exception->statusCode;
 
-            if ($type === 'errors/subscription_required' || $status === 402) {
+            if ($type === 'errors/subscription_required') {
+                return 'This integration requires an active subscription. Please contact your administrator.';
+            }
+
+            if ($exception->isServiceAccessError()) {
+                return 'Connections are unavailable right now because of a problem on our side. Please contact support.';
+            }
+
+            if ($type === 'api/account_restricted') {
+                return "{$channel} has restricted this account. Please contact support.";
+            }
+
+            if ($type === 'api/already_exists') {
+                return "This {$channel} account is already connected. Disconnect it first, then try again.";
+            }
+
+            if ($status === 429) {
+                return 'Too many attempts. Please wait a few minutes and try again.';
+            }
+
+            if ($status === 402) {
                 return 'This integration requires an active subscription. Please contact your administrator.';
             }
 
@@ -30,12 +64,12 @@ class IntegrationUserErrorMapper
                 return 'You do not have permission to connect this integration. Please contact your administrator.';
             }
 
-            if ($type === 'errors/invalid_parameters' || $status === 400) {
+            if ($status === 400) {
                 return "{$channel} could not be connected due to a configuration issue. Please contact your administrator.";
             }
 
             if ($status === 401) {
-                return 'The integration service rejected our request. Please contact your administrator.';
+                return "{$channel} did not accept the sign-in. Please try again.";
             }
 
             if ($status >= 500) {

@@ -162,7 +162,7 @@ class UnipileMessageNormalizer
                 'type' => isset($attachment['type']) ? (string) $attachment['type'] : null,
                 'mimetype' => $mime !== '' ? $mime : null,
                 'filename' => $this->guessFilename($attachment),
-                'unavailable' => (bool) ($attachment['unavailable'] ?? false),
+                'unavailable' => (bool) ($attachment['is_unavailable'] ?? $attachment['unavailable'] ?? false),
             ];
         }
 

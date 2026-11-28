@@ -295,40 +295,25 @@ class LinkedInConnectionService
 
 
     public function isDisconnectedError(\Throwable $e): bool
-
     {
-
-        if (! $e instanceof UnipileException) {
-
+        if (! $e instanceof UnipileException || $e->isServiceAccessError()) {
             return false;
+        }
 
+        if ($e->isDisconnectedAccount()) {
+            return true;
         }
 
         $response = is_array($e->context['response'] ?? null) ? $e->context['response'] : [];
-        $type = $e->context['error_code']
-            ?? ($response['type'] ?? null);
         $haystack = strtolower(
             $e->getMessage().' '.(string) ($response['detail'] ?? '').' '.(string) ($response['title'] ?? '')
         );
 
-        if ($e->statusCode === 401
-            || $type === 'errors/disconnected_account'
-            || $type === 'errors/missing_credentials'
-            || str_contains($haystack, 'disconnected_account')
+        // A missing resource can also be a missing chat or recipient — only the account counts.
+        return str_contains($haystack, 'disconnected_account')
             || str_contains($haystack, 'disconnected account')
-            || str_contains($haystack, 'account not found')
-            || str_contains($haystack, 'missing_credentials')
-        ) {
-            return true;
-        }
-
-        // resource_not_found is used for both missing Unipile accounts and missing recipients —
-        // only treat as disconnect when Unipile points at the account itself.
-        return $type === 'errors/resource_not_found'
-            && (str_contains($haystack, 'account not found') || str_contains($haystack, 'account_id'));
+            || str_contains($haystack, 'account not found');
     }
-
-
 
     public function markDisconnected(V2IntegrationAccount $account, ?string $reason = null): void
 
@@ -410,6 +395,8 @@ class LinkedInConnectionService
 
         $unipileId = $account->getUnipileAccountId();
 
+        $unipileId ??= $this->restoreClearedAccount($account);
+
         if (! $unipileId) {
 
             $this->markDisconnected(
@@ -441,68 +428,84 @@ class LinkedInConnectionService
 
 
         try {
-
-            $provider->getAccount($unipileId);
-
-            $account->update([
-
-                'status' => 'active',
-
-                'meta' => array_merge($account->meta ?? [], [
-
-                    'live_status' => 'connected',
-
-                    'disconnected_at' => null,
-
-                    'disconnect_reason' => null,
-
-                ]),
-
-                'last_synced_at' => now(),
-
-            ]);
-
-
-
-            return [
-
-                'live_status' => 'connected',
-
-                'status' => 'active',
-
-                'message' => 'LinkedIn is connected.',
-
-            ];
-
+            $remote = $provider->getAccount($unipileId);
         } catch (UnipileException $e) {
-
-            if ($this->isDisconnectedError($e)) {
-
+            if ($this->isDisconnectedError($e) || $e->isUnknownAccount()) {
                 $this->markDisconnected($account, $e->getMessage());
 
-
-
-                return [
-
-                    'live_status' => 'disconnected',
-
-                    'status' => 'disconnected',
-
-                    'message' => 'LinkedIn is disconnected. Reconnect with a fresh li_at cookie.',
-
-                ];
-
+                return $this->disconnectedHealth();
             }
 
-
-
             throw $e;
-
         }
 
+        // "disconnected" and "partial" need a new sign-in; "errored" recovers on its own.
+        $remoteStatus = (string) ($remote['status'] ?? 'running');
+        $needsSignIn = $remoteStatus === 'disconnected'
+            || ($remoteStatus === 'partial' && ($remote['metadata']['products_connection_status']['classic'] ?? null) === 'disconnected');
+
+        if ($needsSignIn) {
+            $this->markDisconnected($account, 'LinkedIn signed this account out.');
+
+            return $this->disconnectedHealth();
+        }
+
+        $account->update([
+            'status' => 'active',
+            'meta' => array_merge($account->meta ?? [], [
+                'live_status' => 'connected',
+                'disconnected_at' => null,
+                'disconnect_reason' => null,
+            ]),
+            'last_synced_at' => now(),
+        ]);
+
+        return [
+            'live_status' => 'connected',
+            'status' => 'active',
+            'message' => 'LinkedIn is connected.',
+        ];
     }
 
+    /**
+     * Earlier releases dropped the stored id when the lookup failed for any reason.
+     * If the account still exists, put the id back.
+     */
+    private function restoreClearedAccount(V2IntegrationAccount $account): ?string
+    {
+        $previous = trim((string) ($account->meta['cleared_stale_unipile_id'] ?? ''));
+        if ($previous === '') {
+            return null;
+        }
 
+        try {
+            $remote = $this->providerManager->account($this->providerManager->defaultProvider())->getAccount($previous);
+        } catch (UnipileException) {
+            return null;
+        }
+
+        if (($remote['id'] ?? null) !== $previous) {
+            return null;
+        }
+
+        $meta = $account->meta ?? [];
+        unset($meta['cleared_stale_unipile_id'], $meta['cleared_at']);
+        $account->update(['meta' => array_merge($meta, ['unipile_account_id' => $previous])]);
+
+        return $previous;
+    }
+
+    /**
+     * @return array{live_status: string, status: string, message: string}
+     */
+    private function disconnectedHealth(): array
+    {
+        return [
+            'live_status' => 'disconnected',
+            'status' => 'disconnected',
+            'message' => 'LinkedIn is disconnected. Reconnect it in Integrations.',
+        ];
+    }
 
     /**
 
@@ -565,62 +568,47 @@ class LinkedInConnectionService
 
 
         if ($unipileAccountId) {
-
             try {
-
                 $result = $provider->reconnectAccount($unipileAccountId, array_merge([
-
                     'provider' => 'linkedin',
-
                     'access_token' => $liAt,
-
                     'user_agent' => $userAgent,
-
                 ], $connectOptions));
+            } catch (UnipileException $e) {
+                if (! $e->isUnknownAccount()) {
+                    throw $e;
+                }
 
-            } catch (\Throwable $e) {
-
-                Log::info('[Connect] Unipile reconnect unavailable — releasing old account before fresh cookie connect', [
-
+                Log::info('[Connect] Stored account is unknown to the service — connecting fresh', [
                     'user_id' => $user->id,
-
                     'account_id' => $unipileAccountId,
-
                     'error' => $e->getMessage(),
-
                 ]);
 
-                $this->releaseRemoteUnipileAccount($unipileAccountId);
-
                 $result = $provider->connectWithCookie($liAt, $userAgent, $connectOptions);
-
-                $unipileAccountId = $result['account_id'] ?? $result['id'] ?? null;
-
             }
-
         } else {
-
             $result = $provider->connectWithCookie($liAt, $userAgent, $connectOptions);
-
-            $unipileAccountId = $result['account_id'] ?? $result['id'] ?? null;
-
         }
-
-
 
         if (is_array($result) && ! empty($result['mock'])) {
-
             throw new UnipileException(
-
                 'LinkedIn connections are switched off on this server. Contact support.',
-
                 503
-
             );
-
         }
 
+        // An extra verification step comes back as a checkpoint, not an account.
+        if (isset($result['intent_id'])) {
+            throw new UnipileException(
+                'LinkedIn asked for extra verification. Use Connect LinkedIn to finish signing in securely.',
+                409,
+                ['error_code' => 'requires_hosted_auth', 'response' => $result]
+            );
+        }
 
+        // Success is the account object; its id is the account id.
+        $unipileAccountId = $result['id'] ?? $result['account_id'] ?? null;
 
         $unipileAccountId = is_string($unipileAccountId) && $unipileAccountId !== ''
 
@@ -838,7 +826,7 @@ class LinkedInConnectionService
      */
     private function appendHostedAuthReconnect(array $context, ?V2IntegrationAccount $existing): array
     {
-        $unipileAccountId = trim((string) ($existing?->getUnipileAccountId() ?? ''));
+        $unipileAccountId = trim((string) ($existing?->getUnipileAccountId() ?? $existing?->meta['cleared_stale_unipile_id'] ?? ''));
         if ($unipileAccountId === '') {
             $context['type'] = 'create';
 
@@ -849,7 +837,11 @@ class LinkedInConnectionService
             $this->providerManager->account(
                 $this->providerManager->defaultProvider()
             )->getAccount($unipileAccountId);
-        } catch (\Throwable $e) {
+        } catch (UnipileException $e) {
+            if (! $e->isUnknownAccount()) {
+                throw $e;
+            }
+
             Log::info('[Connect] Hosted auth using create flow — remote account missing', [
                 'channel' => 'linkedin',
                 'account_id' => $unipileAccountId,

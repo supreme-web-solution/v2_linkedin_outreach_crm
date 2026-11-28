@@ -11,7 +11,9 @@ use App\Models\V2Lead;
 use App\Models\V2LeadSource;
 use App\V2\DTO\LeadSearchRequestData;
 use App\V2\Integrations\ProviderManager;
+use App\V2\Integrations\Unipile\UnipileException;
 use App\V2\Integrations\Unipile\UnipileProvider;
+use App\V2\Services\IntegrationUserErrorMapper;
 use App\V2\Services\LeadPipelineService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -77,7 +79,7 @@ class LeadController extends Controller
                 $result = ['items' => $elements, 'mode' => 'profile_import'];
             } catch (\Throwable $e) {
                 Log::error('[Search] Profile-URL import failed', ['error' => $e->getMessage()]);
-                return response()->json(['message' => 'Profile lookup failed: '.$e->getMessage()], 422);
+                return response()->json(['message' => $this->searchFailureMessage('Profile lookup failed', $e)], 422);
             }
         }
 
@@ -100,7 +102,7 @@ class LeadController extends Controller
                 );
             } catch (\Throwable $e) {
                 Log::error('[Search] URL-based search failed', ['error' => $e->getMessage()]);
-                return response()->json(['message' => 'URL search failed: '.$e->getMessage()], 422);
+                return response()->json(['message' => $this->searchFailureMessage('URL search failed', $e)], 422);
             }
             $elements = UnipileProvider::extractListItems(is_array($result) ? $result : []);
         }
@@ -115,15 +117,8 @@ class LeadController extends Controller
                 ]);
             } catch (\Throwable $e) {
                 Log::error('[Search] Filter search failed', ['error' => $e->getMessage()]);
-                $message = 'Search failed: '.$e->getMessage();
-                if ($e instanceof \App\V2\Integrations\Unipile\UnipileException) {
-                    $hint = $e->context['hint'] ?? null;
-                    if ($hint) {
-                        $message .= ' '.$hint;
-                    }
-                }
 
-                return response()->json(['message' => $message], 422);
+                return response()->json(['message' => $this->searchFailureMessage('Search failed', $e)], 422);
             }
             $elements = UnipileProvider::extractListItems(is_array($result) ? $result : []);
         }
@@ -236,6 +231,16 @@ class LeadController extends Controller
      * @param  array<string, mixed>  $data
      * @return array{name: string, list_hash: string}
      */
+    private function searchFailureMessage(string $prefix, \Throwable $e): string
+    {
+        // A problem with our own service access is not the customer's to read or fix.
+        if ($e instanceof UnipileException && $e->isServiceAccessError()) {
+            return IntegrationUserErrorMapper::forConnection($e, 'LinkedIn');
+        }
+
+        return $prefix.': '.$e->getMessage();
+    }
+
     private function resolveAudienceMeta(array $data, User $user): array
     {
         $name = trim((string) ($data['audience_name'] ?? $data['source_name'] ?? ''));

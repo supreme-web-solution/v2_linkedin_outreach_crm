@@ -254,7 +254,7 @@ class UnipileApiV2ContractsTest extends TestCase
     public function test_start_chat_maps_legacy_linkedin_into_specifics(): void
     {
         Http::fake([
-            'unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chat' => Http::response(['id' => 'chat_1'], 201),
+            'unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chats/send' => Http::response(['id' => 'chat_1'], 201),
         ]);
         Config::set('services.unipile.endpoints.start_chat', '/chats/send');
 
@@ -268,7 +268,7 @@ class UnipileApiV2ContractsTest extends TestCase
         Http::assertSent(function ($request) {
             $payload = $request->data();
 
-            return $request->url() === 'https://unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chat'
+            return $request->url() === 'https://unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chats/send'
                 && ($payload['users_ids'] ?? null) === 'ACoAAA'
                 && ($payload['specifics']['linkedin']['classic']['inmail'] ?? null) === true
                 && ! array_key_exists('linkedin', $payload);
@@ -278,7 +278,7 @@ class UnipileApiV2ContractsTest extends TestCase
     public function test_start_chat_maps_options_linkedin_and_invitation_id(): void
     {
         Http::fake([
-            'unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chat' => Http::response(['id' => 'chat_2'], 201),
+            'unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chats/send' => Http::response(['id' => 'chat_2'], 201),
         ]);
         Config::set('services.unipile.endpoints.start_chat', '/chats/send');
 
@@ -298,7 +298,7 @@ class UnipileApiV2ContractsTest extends TestCase
             $payload = $request->data();
             $classic = $payload['specifics']['linkedin']['classic'] ?? [];
 
-            return $request->url() === 'https://unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chat'
+            return $request->url() === 'https://unipile.test/v2/acc_li/inboxes/CLASSIC_PRIMARY/chats/send'
                 && ($payload['users_ids'] ?? null) === 'ACoBBB'
                 && ($classic['relation_request_id'] ?? null) === 'req_legacy_1'
                 && ($classic['inmail'] ?? null) === true
@@ -378,7 +378,8 @@ class UnipileApiV2ContractsTest extends TestCase
 
         Http::assertSent(function ($request) {
             return str_contains($request->url(), '/linkedin/recruiter/search')
-                && str_contains($request->url(), 'offset=0')
+                && str_contains($request->url(), 'limit=')
+                && ! str_contains($request->url(), 'offset=')
                 && ($request->data()['url'] ?? null) !== null;
         });
     }

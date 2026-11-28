@@ -53,7 +53,7 @@ class HostedAuthLocationService
             ],
         ];
 
-        if ($providerKey !== '') {
+        if (in_array($providerKey, ['linkedin', 'whatsapp', 'instagram', 'facebook'], true)) {
             $providerConfig = [
                 'auto_proxy_config' => [
                     'country' => $country,

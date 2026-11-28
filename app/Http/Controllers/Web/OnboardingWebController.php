@@ -7,6 +7,8 @@ use App\V2\Ai\Services\ChannelIdentityService;
 use App\V2\Ai\Services\OnboardingWizardService;
 use App\V2\Ai\Services\WhatsAppCommandLinkPresenter;
 use App\V2\Integrations\Unipile\UnipileException;
+use App\V2\Outreach\OutreachChannelRegistry;
+use App\V2\Services\IntegrationUserErrorMapper;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -70,10 +72,11 @@ class OnboardingWebController extends Controller
         try {
             $result = $wizard->connectUrl($user, $orgId, $channel, $request);
         } catch (UnipileException $e) {
+            IntegrationUserErrorMapper::log($e, 'onboarding_connect', ['channel' => $channel]);
+
             return response()->json([
                 'kind' => 'error',
-                'message' => $e->getMessage(),
-                'hint' => $e->context['hint'] ?? null,
+                'message' => IntegrationUserErrorMapper::forConnection($e, OutreachChannelRegistry::channelLabel($channel)),
                 'error_code' => $e->context['error_code'] ?? null,
             ], $e->statusCode >= 400 && $e->statusCode < 600 ? $e->statusCode : 503);
         } catch (\Throwable $e) {

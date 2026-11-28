@@ -197,8 +197,8 @@ class IntegrationAccountController extends Controller
         } catch (\Throwable $e) {
             Log::error('[Connect] Credentials connection failed', ['error' => $e->getMessage()]);
             $message = $e->getMessage();
-            $needsHostedAuth = str_contains($message, 'errors/no_client_session')
-                || str_contains($message, 'provider/unknown_authentication_context');
+            $needsHostedAuth = $e instanceof UnipileException
+                && $e->type() === 'provider/unknown_authentication_context';
 
             if ($needsHostedAuth) {
                 try {

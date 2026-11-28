@@ -1640,6 +1640,7 @@ class UnifiedInboxService
             'owner_id' => (string) $user->id,
             'organization_id' => $organizationId,
             'account_id' => $accountId,
+            'channel' => (string) ($conversation->provider ?? ''),
         ]);
 
         $result = $providerManager

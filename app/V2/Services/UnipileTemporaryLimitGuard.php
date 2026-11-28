@@ -49,7 +49,7 @@ class UnipileTemporaryLimitGuard
         }
 
         if ($error instanceof UnipileException) {
-            if (in_array($error->statusCode, [429, 502, 503, 504], true)) {
+            if ($error->isServiceAccessError() || in_array($error->statusCode, [429, 502, 503, 504], true)) {
                 return true;
             }
             $code = strtolower((string) ($error->context['error_code'] ?? ''));
@@ -67,7 +67,7 @@ class UnipileTemporaryLimitGuard
     public function isProviderOutage(Throwable|string|null $error): bool
     {
         if ($error instanceof UnipileException) {
-            return in_array($error->statusCode, [502, 503, 504], true);
+            return $error->isServiceAccessError() || in_array($error->statusCode, [502, 503, 504], true);
         }
 
         $haystack = strtolower(is_string($error) ? $error : (string) ($error?->getMessage() ?? ''));

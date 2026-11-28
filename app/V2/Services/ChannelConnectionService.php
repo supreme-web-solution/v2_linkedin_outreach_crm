@@ -5,6 +5,7 @@ namespace App\V2\Services;
 use App\Models\User;
 use App\Models\V2IntegrationAccount;
 use App\V2\Integrations\ProviderManager;
+use App\V2\Integrations\Unipile\UnipileException;
 use App\V2\Outreach\OutreachChannelRegistry;
 use Illuminate\Http\Request;
 
@@ -144,6 +145,15 @@ class ChannelConnectionService
 
     public function completeHostedConnection(User $user, string $unipileAccountId, ?string $channelKey = null): V2IntegrationAccount
     {
+        $takenByAnotherUser = V2IntegrationAccount::query()
+            ->where('user_id', '!=', $user->id)
+            ->where('provider_account_id', $unipileAccountId)
+            ->exists();
+
+        if ($takenByAnotherUser) {
+            throw new \InvalidArgumentException('This connection belongs to another user.');
+        }
+
         $accountData = $this->providerManager->account(
             $this->providerManager->defaultProvider()
         )->getAccount($unipileAccountId);
@@ -253,7 +263,7 @@ class ChannelConnectionService
      */
     private function appendHostedAuthReconnect(array $context, ?V2IntegrationAccount $existing, string $channelKey): array
     {
-        $unipileAccountId = trim((string) ($existing?->getUnipileAccountId() ?? ''));
+        $unipileAccountId = trim((string) ($existing?->getUnipileAccountId() ?? $existing?->meta['cleared_stale_unipile_id'] ?? ''));
         if ($unipileAccountId === '') {
             $context['type'] = 'create';
 
@@ -264,7 +274,11 @@ class ChannelConnectionService
             $this->providerManager->account(
                 $this->providerManager->defaultProvider()
             )->getAccount($unipileAccountId);
-        } catch (\Throwable $e) {
+        } catch (UnipileException $e) {
+            if (! $e->isUnknownAccount()) {
+                throw $e;
+            }
+
             \Illuminate\Support\Facades\Log::info('[Connect] Hosted auth using create flow — remote account missing', [
                 'channel' => $channelKey,
                 'account_id' => $unipileAccountId,

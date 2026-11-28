@@ -92,7 +92,9 @@ class UnipileHostedAuthV2Test extends TestCase
 
             return $request->url() === 'https://unipile.test/v2/auth/intent'
                 && ($payload['provider'] ?? null) === 'linkedin'
-                && ($payload['access_token'] ?? null) === 'li_at_value';
+                && ($payload['credentials']['access_token'] ?? null) === 'li_at_value'
+                && ($payload['credentials']['user_agent'] ?? null) === 'Mozilla/5.0'
+                && ! array_key_exists('access_token', $payload);
         });
     }
 }

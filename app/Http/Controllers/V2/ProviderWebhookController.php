@@ -4,6 +4,7 @@ namespace App\Http\Controllers\V2;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\V2\ProcessUnipileWebhookEventJob;
+use App\Models\User;
 use App\V2\Integrations\ProviderManager;
 use App\V2\Services\OutreachPersistenceService;
 use Illuminate\Http\JsonResponse;
@@ -52,11 +53,11 @@ class ProviderWebhookController extends Controller
             $userId = $this->persistenceService->resolveUserIdFromUnipileAccount($accountId);
         }
 
-        if ($userId === null) {
-            $name = (string) (Arr::get($payload, 'name') ?? Arr::get($parsedPayload, 'name') ?? '');
-            if ($name !== '' && ctype_digit($name)) {
-                $userId = (int) $name;
-            }
+        // A new account is not stored yet: the signed account.add event carries our `state`.
+        if ($userId === null && str_starts_with($eventType, 'account.')
+            && preg_match('/^uid:(\d+)(?::|$)/', (string) Arr::get($payload, 'payload.state', ''), $match)
+            && User::query()->whereKey((int) $match[1])->exists()) {
+            $userId = (int) $match[1];
         }
 
         \Illuminate\Support\Facades\Log::info('[Unipile webhook] received', [

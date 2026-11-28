@@ -78,9 +78,9 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
      * Encode a local file as a Unipile v2 attachment object (JSON + base64).
      *
      * @param  array{path: string, filename?: string, mime?: string, content_type?: string}  $file
-     * @return array{filename: string, content_type: string, data: string}|null
+     * @return array{filename: string, content_type: string, content: string}|null
      */
-    private function encodeAttachmentFile(array $file, string $dataKey = 'data'): ?array
+    private function encodeAttachmentFile(array $file): ?array
     {
         $path = (string) ($file['path'] ?? '');
         if ($path === '' || ! is_readable($path)) {
@@ -101,21 +101,26 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         return [
             'filename' => (string) ($file['filename'] ?? basename($path)),
             'content_type' => $contentType,
-            $dataKey => base64_encode($binary),
+            'content' => base64_encode($binary),
         ];
     }
 
-    private function client(): PendingRequest
+    private function client(bool $retry = false): PendingRequest
     {
-        return Http::baseUrl($this->baseUrl())
+        $client = Http::baseUrl($this->baseUrl())
             ->acceptJson()
             ->asJson()
             ->connectTimeout(10)
             ->timeout(30)
-            ->retry(3, 250)
             ->withHeaders([
                 'X-API-KEY' => $this->apiKey(),
             ]);
+
+        // Only reads are retried (and only when a retry can help). Repeating a send can deliver it twice.
+        return $retry
+            ? $client->retry(3, 250, static fn (\Throwable $e): bool => ! $e instanceof RequestException
+                || $e->response->serverError())
+            : $client;
     }
 
     private function request(string $method, string $endpoint, array $payload = []): array
@@ -194,7 +199,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         ]);
 
         try {
-            $response = $this->client()->send($normalizedMethod, $endpoint, $options)->throw();
+            $response = $this->client($normalizedMethod === 'GET')->send($normalizedMethod, $endpoint, $options)->throw();
         } catch (RequestException $exception) {
             $status = $exception->response?->status() ?? 502;
             $responseBody = $exception->response?->json();
@@ -292,7 +297,6 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                 ->acceptJson()
                 ->connectTimeout(10)
                 ->timeout(max(30, 60 * max(1, count($files))))
-                ->retry(3, 250)
                 ->withHeaders([
                     'X-API-KEY' => $this->apiKey(),
                 ])
@@ -424,20 +428,20 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
     {
         $type = (string) ($responseBody['type'] ?? '');
 
-        if ($type === 'errors/no_client_session') {
-            return 'Unipile rejected the request because no active application session exists for your API key. '
-                .'Open the Unipile Dashboard → Settings → API, set UNIPILE_BASE_URL=https://api.unipile.com/v2, '
-                .'generate a fresh Access Token for UNIPILE_API_KEY, then run `php artisan config:clear`. '
-                .'For local UI testing without Unipile, set UNIPILE_MOCK=true.';
+        if (str_contains(strtolower((string) ($responseBody['title'] ?? '').' '.(string) ($responseBody['detail'] ?? '')), 'locked')) {
+            return 'The Unipile organization is locked. Only Unipile support can unlock it (check the subscription and billing in the Unipile dashboard).';
         }
 
-        if ($type === 'errors/invalid_parameters' && str_contains((string) ($responseBody['detail'] ?? ''), 'account_id')) {
-            return 'Unipile v2 expects account_id in the URL path (/{account_id}/...), not as a query or body field. '
-                .'Re-link the channel in Integrations if the stored account id is from API v1.';
+        if ($type === 'api/inactive_subscription') {
+            return 'The Unipile subscription is not active. Renew it in the Unipile dashboard.';
         }
 
-        if ($status === 401 || $type === 'errors/missing_credentials') {
-            return 'UNIPILE_API_KEY is missing or invalid. Generate a new Access Token in the Unipile Dashboard.';
+        if ($type === 'provider/invalid_authorization') {
+            return 'The connected account has been signed out. Reconnect it in Integrations.';
+        }
+
+        if ($status === 401 || $status === 403) {
+            return 'Unipile refused the API key. Check the access token and its permissions in the Unipile dashboard.';
         }
 
         return null;
@@ -471,7 +475,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         }
 
         try {
-            $response = $this->client()->get($this->endpoint('list_accounts'));
+            $response = $this->client(true)->get($this->endpoint('list_accounts'));
             $body = $response->json() ?? [];
 
             return [
@@ -619,16 +623,10 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
      */
     public function connectWithCookie(string $liAt, string $userAgent, array $options = []): array
     {
-        $payload = array_filter([
-            'provider' => 'linkedin',
+        return $this->startAuthIntent('linkedin', [
             'access_token' => $liAt,
             'user_agent' => $userAgent,
-            'country' => Arr::get($options, 'country'),
-            'proxy' => Arr::get($options, 'proxy'),
-            'account_id' => Arr::get($options, 'account_id'),
-        ], fn ($v) => $v !== null && $v !== '');
-
-        return $this->request('POST', $this->endpoint('auth_intent'), $payload);
+        ], $options);
     }
 
     /**
@@ -636,15 +634,35 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
      */
     public function connectWithCredentials(string $email, string $password, array $options = []): array
     {
-        $payload = array_filter([
-            'provider' => 'linkedin',
+        return $this->startAuthIntent('linkedin', [
             'username' => $email,
             'password' => $password,
-            'country' => Arr::get($options, 'country'),
-            'account_id' => Arr::get($options, 'account_id'),
-        ], fn ($v) => $v !== null && $v !== '');
+        ], $options);
+    }
 
-        return $this->request('POST', $this->endpoint('auth_intent'), $payload);
+    /**
+     * v2 Start Auth Intent: { provider, credentials{}, config{}, account_id? }.
+     *
+     * @param  array<string, mixed>  $credentials
+     * @param  array<string, mixed>  $options  country, proxy, account_id (reconnect)
+     * @return array<string, mixed>
+     */
+    private function startAuthIntent(string $provider, array $credentials, array $options): array
+    {
+        $country = strtoupper(trim((string) Arr::get($options, 'country', '')));
+        $proxy = Arr::get($options, 'proxy');
+
+        $config = array_filter([
+            'custom_proxy' => is_array($proxy) && $proxy !== [] ? $proxy : null,
+            'auto_proxy_config' => $country !== '' && ! is_array($proxy) ? ['country' => $country] : null,
+        ]);
+
+        return $this->request('POST', $this->endpoint('auth_intent'), array_filter([
+            'provider' => $provider,
+            'credentials' => array_filter($credentials, fn ($v) => $v !== null && $v !== ''),
+            'config' => $config !== [] ? $config : null,
+            'account_id' => Arr::get($options, 'account_id'),
+        ], fn ($v) => $v !== null && $v !== '' && $v !== []));
     }
 
     /**
@@ -685,7 +703,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                 if (! is_array($file)) {
                     continue;
                 }
-                $encoded = $this->encodeAttachmentFile($file, 'content');
+                $encoded = $this->encodeAttachmentFile($file);
                 if ($encoded !== null) {
                     $attachments[] = $encoded;
                 }
@@ -784,12 +802,11 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
      */
     public function reconnectAccount(string $accountId, array $context = []): array
     {
-        $payload = array_filter(array_merge($context, [
-            'account_id' => $accountId,
-            'provider' => $this->normalizeProviderToken((string) ($context['provider'] ?? 'linkedin')),
-        ]), fn ($v) => $v !== null && $v !== '');
-
-        return $this->request('POST', $this->endpoint('auth_intent'), $payload);
+        return $this->startAuthIntent(
+            $this->normalizeProviderToken((string) ($context['provider'] ?? 'linkedin')),
+            Arr::only($context, ['access_token', 'premium_access_token', 'user_agent', 'username', 'password']),
+            array_merge(Arr::only($context, ['country', 'proxy']), ['account_id' => $accountId]),
+        );
     }
 
     public function searchPeople(array $filters, array $context = []): array
@@ -1097,7 +1114,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             $maxPage = 50;
         } elseif (preg_match('#/talent/#i', $url) === 1) {
             $searchPath = '/linkedin/recruiter/search';
-            $pagination = 'offset';
+            $pagination = 'cursor';
             $maxPage = 100;
         } else {
             $searchPath = $this->endpoint('search');
@@ -1175,8 +1192,11 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                 if (is_string($cursor) && $cursor !== '') {
                     $query['cursor'] = $cursor;
                 }
+                if (str_contains($searchPath, '/linkedin/recruiter/')) {
+                    $query['limit'] = max(1, min($maxPageSize, $target - count($allItems)));
+                }
             } else {
-                // Sales Nav / Recruiter from-URL: limit + offset are query params, not body.
+                // Sales Nav from-URL: limit + offset are query params, not body.
                 $remaining = $target - count($allItems);
                 $query['limit'] = max(1, min($maxPageSize, $remaining));
                 $query['offset'] = $offset;
@@ -1210,7 +1230,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                     $seenIds[$id] = true;
                 }
 
-                $allItems[] = $item;
+                $allItems[] = $this->withDisplayName($item);
                 $pageAdded++;
                 if (count($allItems) >= $target) {
                     break 2;
@@ -1245,6 +1265,25 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         }
 
         return $lastResponse;
+    }
+
+    /**
+     * v2 returns `display_name`; the CRM reads `name` / `full_name`.
+     *
+     * @param  array<string, mixed>  $item
+     * @return array<string, mixed>
+     */
+    private function withDisplayName(array $item): array
+    {
+        $name = trim((string) (Arr::get($item, 'display_name') ?? ''));
+        if ($name === '') {
+            return $item;
+        }
+
+        $item['name'] ??= $name;
+        $item['full_name'] ??= $name;
+
+        return $item;
     }
 
     /**
@@ -1417,6 +1456,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         $name = trim((string) (
             Arr::get($profile, 'full_name')
             ?? Arr::get($profile, 'name')
+            ?? Arr::get($profile, 'display_name')
             ?? trim((Arr::get($profile, 'first_name', '').' '.Arr::get($profile, 'last_name', '')))
         ));
 
@@ -1438,6 +1478,9 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             'headline' => $headline !== '' ? $headline : null,
             'profile_url' => $publicId !== '' ? 'https://www.linkedin.com/in/'.$publicId : null,
             'email' => $email,
+            'name' => $name !== '' ? $name : null,
+            'network_distance' => Arr::get($profile, 'network_distance')
+                ?? Arr::get($profile, 'specifics.network_distance'),
         ], fn ($v) => $v !== null && $v !== ''));
     }
 
@@ -1627,13 +1670,24 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             $query['cursor'] = trim($cursor);
         }
 
-        return $this->accountScopedRequest(
+        $result = $this->accountScopedRequest(
             'POST',
             $this->endpoint('search_companies'),
             (string) $accountId,
             $payload,
             $query,
         );
+
+        foreach (['data', 'items'] as $key) {
+            if (is_array($result[$key] ?? null) && array_is_list($result[$key])) {
+                $result[$key] = array_map(
+                    fn ($item) => is_array($item) ? $this->withDisplayName($item) : $item,
+                    $result[$key],
+                );
+            }
+        }
+
+        return $result;
     }
 
     /**
@@ -1860,41 +1914,40 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         $accountId = $this->resolveAccountId($payload, $context);
         $endpoint = sprintf($this->endpoint('send_message'), rawurlencode($chatId));
         $files = (array) Arr::pull($payload, '_files', []);
-        $body = $this->withoutAccountId(array_merge($payload, Arr::except($context, ['owner_id', 'organization_id', 'account_id', '_unipile_account_id'])));
-        // v2 removed these v1 message fields / CRM context keys.
-        Arr::forget($body, [
-            'thread_id',
-            'typing_duration',
-            'voice_message',
-            'video_message',
-            'chat_id',
-            'options',
-            'owner_id',
-            'organization_id',
-            'account_type',
-            '_files',
-        ]);
+        // v2 rejects unknown fields, so send only what Send a Message documents.
+        $body = array_filter(
+            Arr::only(array_merge($context, $payload), ['quote_id', 'attachments', 'metadata', 'send_mode', 'specifics']),
+            fn ($value) => $value !== null && $value !== '' && $value !== []
+        );
 
         if ($files !== []) {
-            $attachments = [];
-            foreach ($files as $file) {
-                if (! is_array($file)) {
-                    continue;
-                }
-                $encoded = $this->encodeAttachmentFile($file);
-                if ($encoded !== null) {
-                    $attachments[] = $encoded;
-                }
-            }
+            $attachments = $this->encodeAttachmentFiles($files);
             if ($attachments !== []) {
                 $body['attachments'] = $attachments;
             }
         }
 
-        return $this->accountScopedRequest('POST', $endpoint, $accountId, array_filter(
-            $body,
-            fn ($value) => $value !== null && $value !== '' && $value !== []
-        ));
+        // `text` is required, even for an attachment on its own.
+        $body = ['text' => (string) (Arr::get($payload, 'text') ?? '')] + $body;
+
+        return $this->accountScopedRequest('POST', $endpoint, $accountId, $body);
+    }
+
+    /**
+     * @param  array<int, mixed>  $files
+     * @return list<array<string, string>>
+     */
+    private function encodeAttachmentFiles(array $files): array
+    {
+        $attachments = [];
+        foreach ($files as $file) {
+            $encoded = is_array($file) ? $this->encodeAttachmentFile($file) : null;
+            if ($encoded !== null) {
+                $attachments[] = $encoded;
+            }
+        }
+
+        return $attachments;
     }
 
     /**
@@ -1928,7 +1981,6 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                 ->acceptJson()
                 ->connectTimeout(10)
                 ->timeout(max(60, 30 * max(1, count($files))))
-                ->retry(2, 250)
                 ->withHeaders(['X-API-KEY' => $this->apiKey()])
                 ->asMultipart();
 
@@ -2028,12 +2080,15 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         }
 
         $resolveContext = array_merge($context, ['account_id' => $accountId]);
-        $userIds = array_values(array_map(
-            fn (string $id) => $this->isLinkedInVanitySlug($id)
-                ? $this->ensureLinkedInProviderId($id, $resolveContext)
-                : $id,
-            $userIds,
-        ));
+        $channel = strtolower(trim((string) (Arr::get($context, 'channel') ?? Arr::get($payload, 'channel') ?? '')));
+        if (! in_array($channel, ['whatsapp', 'instagram', 'telegram', 'twitter', 'messenger', 'facebook'], true)) {
+            $userIds = array_values(array_map(
+                fn (string $id) => $this->isLinkedInVanitySlug($id)
+                    ? $this->ensureLinkedInProviderId($id, $resolveContext)
+                    : $id,
+                $userIds,
+            ));
+        }
 
         // v2: a single string starts a 1:1 chat; an array starts a group
         // (even when the array has only one id).
@@ -2073,9 +2128,8 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             $specifics['linkedin'] = $this->normalizeLegacyLinkedInChatOptions($specifics['linkedin']);
         }
 
-        $body = array_filter([
+        $body = ['text' => (string) (Arr::get($payload, 'text') ?? '')] + array_filter([
             'users_ids' => $usersIdsPayload,
-            'text' => Arr::get($payload, 'text'),
             'name' => Arr::get($payload, 'name') ?? Arr::get($payload, 'subject'),
             'specifics' => $specifics !== [] ? $specifics : null,
             'attachments' => Arr::get($payload, 'attachments'),
@@ -2107,7 +2161,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             ?? ''
         ));
         if ($explicitInbox !== '') {
-            return '/inboxes/'.rawurlencode($explicitInbox).'/chat';
+            return '/inboxes/'.rawurlencode($explicitInbox).'/chats/send';
         }
 
         $linkedinSpecifics = is_array($specifics['linkedin'] ?? null) ? $specifics['linkedin'] : [];
@@ -2123,7 +2177,9 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             || str_contains($providerHint, 'sales')
             || str_contains($providerHint, 'recruiter');
 
-        if (! $looksLinkedIn) {
+        // A named non-LinkedIn channel wins: Instagram or Telegram usernames look like LinkedIn slugs.
+        $otherChannels = ['whatsapp', 'instagram', 'telegram', 'twitter', 'messenger', 'facebook'];
+        if (! $looksLinkedIn && ! in_array($providerHint, $otherChannels, true)) {
             foreach ($userIds as $id) {
                 if ($this->isLinkedInMemberId($id) || $this->isLinkedInVanitySlug($id)) {
                     $looksLinkedIn = true;
@@ -2137,13 +2193,13 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         }
 
         if (isset($linkedinSpecifics['sales_navigator']) || str_contains($providerHint, 'sales')) {
-            return '/inboxes/SALES_NAVIGATOR_PRIMARY/chat';
+            return '/inboxes/SALES_NAVIGATOR_PRIMARY/chats/send';
         }
         if (isset($linkedinSpecifics['recruiter']) || str_contains($providerHint, 'recruiter')) {
-            return '/inboxes/RECRUITER_PRIMARY/chat';
+            return '/inboxes/RECRUITER_PRIMARY/chats/send';
         }
 
-        return '/inboxes/CLASSIC_PRIMARY/chat';
+        return '/inboxes/CLASSIC_PRIMARY/chats/send';
     }
 
     /**
@@ -2197,7 +2253,6 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         );
         $query = array_filter([
             'with_sections' => $sections,
-            'notify' => $context['notify'] ?? null,
             'variant' => $context['variant'] ?? null,
             // Internal: stripped in request() before it becomes a Unipile query param.
             '_quiet' => ! empty($context['_quiet']) ? true : null,
@@ -2247,7 +2302,6 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
      *
      * @param  array{
      *     attachments?: list<array{path: string, filename?: string, mime?: string, field?: string}>,
-     *     video_thumbnail?: array{path: string, filename?: string, mime?: string},
      *     repost?: string,
      *     quoted_post_id?: string,
      *     as_organization?: string,
@@ -2257,33 +2311,15 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
     public function createPost(string $accountId, string $content, array $options = []): array
     {
         // v2 renames: repost→quoted_post_id, as_organization→post_as; external_link removed.
-        $body = array_filter([
-            'text' => $content,
+        $body = ['text' => $content] + array_filter([
             'quoted_post_id' => Arr::get($options, 'quoted_post_id') ?? Arr::get($options, 'repost'),
             'post_as' => Arr::get($options, 'post_as') ?? Arr::get($options, 'as_organization'),
             'specifics' => Arr::get($options, 'specifics'),
         ], fn ($v) => $v !== null && $v !== '' && $v !== []);
 
-        $attachments = [];
-        foreach ((array) Arr::get($options, 'attachments', []) as $attachment) {
-            if (! is_array($attachment)) {
-                continue;
-            }
-            $encoded = $this->encodeAttachmentFile($attachment);
-            if ($encoded !== null) {
-                $attachments[] = $encoded;
-            }
-        }
+        $attachments = $this->encodeAttachmentFiles((array) Arr::get($options, 'attachments', []));
         if ($attachments !== []) {
             $body['attachments'] = $attachments;
-        }
-
-        $thumbnail = Arr::get($options, 'video_thumbnail');
-        if (is_array($thumbnail)) {
-            $encodedThumb = $this->encodeAttachmentFile($thumbnail);
-            if ($encodedThumb !== null) {
-                $body['video_thumbnail'] = $encodedThumb;
-            }
         }
 
         return $this->accountScopedRequest('POST', $this->endpoint('create_post'), $accountId, $body);
@@ -2890,13 +2926,13 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             return true;
         }
 
-        $signatureHeader = (string) (
+        // Request headers arrive as name => [values].
+        $signatureHeader = (string) Arr::first(Arr::wrap(
             Arr::get($headers, 'unipile-signature')
             ?? Arr::get($headers, 'Unipile-Signature')
             ?? Arr::get($headers, 'x-unipile-signature')
             ?? Arr::get($headers, 'X-Unipile-Signature')
-            ?? ''
-        );
+        ));
 
         if ($signatureHeader === '') {
             return false;
@@ -3323,7 +3359,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             'POST',
             $endpoint,
             $accountId,
-            $this->normalizeCalendarEventBody($body)
+            $this->normalizeCalendarEventBody($body) + ['attendees' => []]
         );
     }
 
@@ -3487,6 +3523,8 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                 $body[$edge]['timezone'] = $body[$edge]['time_zone'];
                 unset($body[$edge]['time_zone']);
             }
+            // v2 start/end are discriminated by type: "datetime" (date_time) or "date" (all day).
+            $body[$edge]['type'] ??= isset($body[$edge]['date_time']) ? 'datetime' : 'date';
         }
 
         // v2: notify is all|externalOnly|none (boolean true was a v1 leftover).

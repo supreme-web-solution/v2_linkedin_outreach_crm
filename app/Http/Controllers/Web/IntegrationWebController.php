@@ -30,6 +30,20 @@ class IntegrationWebController extends Controller
         $accountId = (string) $request->query('account_id', '');
         $channelKey = (string) $request->query('channel', '');
 
+        if ($request->query('error_type') !== null || $request->query('error_title') !== null) {
+            \Illuminate\Support\Facades\Log::warning('[Integrations] hosted sign-in failed', [
+                'user_id' => $user->id,
+                'channel' => $channelKey,
+                'error_type' => mb_substr((string) $request->query('error_type', ''), 0, 120),
+                'error_title' => mb_substr((string) $request->query('error_title', ''), 0, 200),
+                'error_detail' => mb_substr((string) $request->query('error_detail', ''), 0, 500),
+            ]);
+
+            $label = $channelKey !== '' ? OutreachChannelRegistry::channelLabel($channelKey) : 'LinkedIn';
+
+            return redirect()->route('integrations')->with('error', "{$label} was not connected. Please try again, and contact support if it keeps failing.");
+        }
+
         if ($accountId !== '' && ($channelKey !== '' || $request->boolean('connected'))) {
             try {
                 $account = $this->channels->completeHostedConnection($user, $accountId, $channelKey !== '' ? $channelKey : null);
