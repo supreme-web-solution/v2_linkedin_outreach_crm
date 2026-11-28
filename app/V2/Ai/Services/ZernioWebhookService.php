@@ -52,6 +52,15 @@ class ZernioWebhookService
                 return $this->ok(['ignored' => true, 'event' => $event]);
             }
 
+            // The provider account is shared with other products: never answer their messages.
+            $ours = $this->zernio->defaultAccountId();
+            $theirs = (string) $parsed['account_id'];
+            if ($ours !== '' && $theirs !== '' && $theirs !== $ours) {
+                Log::info('[Zernio] inbound message ignored', ['reason' => 'other_account', 'account_id' => $theirs]);
+
+                return $this->ok(['ignored' => true, 'reason' => 'other_account']);
+            }
+
             return $this->handleInboundMessage($parsed);
         } catch (\Throwable $e) {
             report($e);

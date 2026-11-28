@@ -35,7 +35,8 @@ return [
         // The account is shared with other products: this app only buys and lists numbers in its
         // own profile. It is found by name and created on the first purchase, unless an ID is set.
         'profile_id' => env('ZERNIO_PROFILE_ID'),
-        'profile_name' => env('ZERNIO_PROFILE_NAME') ?: 'Socifusion',
+        // A developer's copy gets its own, so it can never take over a live number.
+        'profile_name' => env('ZERNIO_PROFILE_NAME') ?: (env('APP_ENV') === 'local' ? 'Socifusion Local' : 'Socifusion'),
         'retell_sip_host' => env('ZERNIO_RETELL_SIP_HOST', 'sip.retellai.com'),
         'retell_sip_port' => (int) env('ZERNIO_RETELL_SIP_PORT', 5060),
         'retell_sip_transport' => env('ZERNIO_RETELL_SIP_TRANSPORT', 'tcp'),

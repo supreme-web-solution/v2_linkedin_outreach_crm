@@ -3,6 +3,7 @@
 namespace App\V2\Voice;
 
 use App\Models\VoicePhoneNumber;
+use Illuminate\Http\Client\ConnectionException;
 use RuntimeException;
 use Throwable;
 
@@ -61,7 +62,17 @@ class VoiceNumberService
         }
         $this->assertCanAdd($organizationId, $e164);
 
-        $bought = $this->zernio->purchase($e164, $country, 'org'.$organizationId.'-'.sha1($e164));
+        try {
+            $bought = $this->zernio->purchase($e164, $country, 'org'.$organizationId.'-'.sha1($e164));
+        } catch (ConnectionException $e) {
+            // No reply does not mean no sale: carry on if the number is already ours.
+            report($e);
+            $match = rescue(fn () => collect($this->appNumbers())->firstWhere('e164', $e164));
+            if (! $match) {
+                throw new NumberSetupException('Getting your number is taking longer than usual. Wait a minute, refresh this page and look under "Pick a number" before getting another one.');
+            }
+            $bought = ['id' => $match['id'], 'e164' => $e164];
+        }
         if (isset($bought['kyc_url'])) {
             throw new NumberSetupException('Numbers in that country need an identity check first. Please contact support to get one.');
         }

@@ -316,6 +316,33 @@ class ZernioWebhookTest extends TestCase
         Queue::assertNothingPushed();
     }
 
+    public function test_messages_for_another_account_are_never_answered(): void
+    {
+        Queue::fake();
+        \Illuminate\Support\Facades\Http::fake();
+        config()->set('socifusion_ai.zernio.account_id', 'acc-this-app');
+
+        $payload = fn (string $id, string $account) => json_encode([
+            'id' => $id,
+            'event' => 'message.received',
+            'message' => ['id' => 'msg-'.$id, 'text' => 'hello', 'sender' => ['phoneNumber' => '+15550001111']],
+            'conversation' => ['id' => 'conv-'.$id],
+            'account' => ['id' => $account],
+        ], JSON_THROW_ON_ERROR);
+
+        $this->signedPost($payload('evt-other', 'acc-another-product'))
+            ->assertOk()
+            ->assertJson(['ignored' => true, 'reason' => 'other_account']);
+
+        \Illuminate\Support\Facades\Http::assertNothingSent();
+        Queue::assertNothingPushed();
+
+        // This app's own account is handled as before.
+        $this->signedPost($payload('evt-ours', 'acc-this-app'))
+            ->assertOk()
+            ->assertJson(['unlinked' => true]);
+    }
+
     private function signedPost(string $rawPayload, ?string $signature = null)
     {
         $signature ??= app(ZernioClient::class)->computeSignature($rawPayload);

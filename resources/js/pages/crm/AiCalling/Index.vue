@@ -134,7 +134,7 @@ const statCards = [
                 <p class="mb-3 text-xs text-muted-foreground">
                     Off by default. Transcripts and summaries still work without recordings. After changing this, republish your agents.
                 </p>
-                <Button size="sm" :variant="recording_enabled ? 'default' : 'outline'" @click="toggleRecording">
+                <Button size="sm" @click="toggleRecording">
                     {{ recording_enabled ? 'Recording is ON. Turn off' : 'Recording is OFF. Turn on' }}
                 </Button>
             </section>

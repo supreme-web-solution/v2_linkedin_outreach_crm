@@ -128,6 +128,34 @@ class AiCallingNumbersTest extends TestCase
         Http::assertNotSent(fn ($r) => $r->method() === 'POST' && str_contains($r->url(), '/v1/profiles'));
     }
 
+    public function test_a_purchase_that_times_out_but_went_through_is_still_connected(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers/purchase' => Http::failedConnection('cURL error 28: Operation timed out'),
+            'zernio.com/api/v1/phone-numbers' => Http::response(['numbers' => [
+                ['_id' => 'num_NEW', 'phoneNumber' => '+442071234567', 'status' => 'active', 'country' => 'GB', 'profileId' => 'prof_app'],
+            ]], 200),
+        ]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])->assertSessionHas('success');
+
+        $number = VoicePhoneNumber::query()->where('e164', '+442071234567')->first();
+        $this->assertSame('active', $number->status);
+        $this->assertSame('num_NEW', $number->zernio_number_id);
+    }
+
+    public function test_a_purchase_that_times_out_with_no_number_yet_says_to_check_before_retrying(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers/purchase' => Http::failedConnection('cURL error 28: Operation timed out'),
+        ]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB']);
+
+        $this->assertStringContainsString('before getting another one', (string) session('error'));
+        $this->assertSame(0, VoicePhoneNumber::query()->count());
+    }
+
     public function test_a_configured_profile_is_used_without_a_lookup(): void
     {
         config()->set('ai_calling.zernio.profile_id', 'prof_chosen');

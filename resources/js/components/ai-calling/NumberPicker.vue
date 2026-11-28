@@ -117,7 +117,7 @@ onMounted(() => {
                             <option v-for="c in countries" :key="c.code" :value="c.code">{{ c.name }}</option>
                         </AppSelect>
                         <input v-model="areaCode" placeholder="Area code (optional)" class="h-9 w-44 rounded-md border bg-background px-3 text-sm" />
-                        <Button type="submit" variant="outline" :disabled="searching">{{ searching ? 'Searching…' : 'Find numbers' }}</Button>
+                        <Button type="submit" :disabled="searching">{{ searching ? 'Searching…' : 'Find numbers' }}</Button>
                     </form>
 
                     <ul v-if="results.length" class="space-y-2">
