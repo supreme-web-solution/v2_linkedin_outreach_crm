@@ -147,6 +147,25 @@ class ZernioVoiceClient
     }
 
     /**
+     * The profile new numbers are filed under: the configured one, otherwise the
+     * account's default profile, looked up when a number is bought.
+     */
+    public function profileId(): string
+    {
+        if (filled($configured = config('ai_calling.zernio.profile_id'))) {
+            return (string) $configured;
+        }
+
+        $res = $this->check($this->http()->get('/v1/profiles'), 'list profiles');
+        $id = (string) data_get(collect((array) ($res['profiles'] ?? []))->firstWhere('isDefault', true), '_id', '');
+        if ($id === '') {
+            throw new RuntimeException('Zernio has no default profile. Mark one as default, or set ZERNIO_PROFILE_ID.');
+        }
+
+        return $id;
+    }
+
+    /**
      * Buys one exact number (billed monthly to the platform account).
      *
      * @return array{id: string, e164: string}|array{kyc_url: string}
@@ -154,12 +173,18 @@ class ZernioVoiceClient
     public function purchase(string $e164, string $country, string $intentId): array
     {
         $response = $this->http()->post('/v1/phone-numbers/purchase', [
+            'profileId' => $this->profileId(),
             'phoneNumber' => $e164, 'country' => strtoupper($country), 'connectWhatsapp' => false, 'purchaseIntentId' => $intentId,
         ]);
         $res = $this->check($response, 'buy number');
 
         if (($res['status'] ?? '') === 'kyc_required') {
             return ['kyc_url' => (string) ($res['kycUrl'] ?? '')];
+        }
+
+        // Nothing was bought: the account owner has to finish payment setup first.
+        if (filled($res['checkoutUrl'] ?? null)) {
+            throw new RuntimeException('Zernio needs payment setup before it will sell a number. Finish it here: '.$res['checkoutUrl']);
         }
 
         $id = (string) (data_get($res, 'phoneNumber.id') ?? $res['numberId'] ?? '');

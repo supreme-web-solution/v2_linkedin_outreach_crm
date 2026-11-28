@@ -76,6 +76,39 @@ class AiCallingSettingsTest extends TestCase
             ->assertSessionHasErrors(['max_numbers', 'support_email']);
     }
 
+    public function test_workspaces_show_emails_and_can_be_searched_by_them(): void
+    {
+        [$owner, $org] = $this->orgWithOwner();
+        [, $other] = $this->orgWithOwner();
+        $owner->forceFill(['email' => 'owner@acme.test'])->save();
+        $member = User::factory()->create(['email' => 'zed.member@acme.test']);
+        $removed = User::factory()->create(['email' => 'gone@acme.test']);
+        V2OrganizationUser::query()->create(['organization_id' => $org->id, 'user_id' => $member->id, 'role' => 'member', 'capabilities' => ['*'], 'status' => 'active']);
+        V2OrganizationUser::query()->create(['organization_id' => $org->id, 'user_id' => $removed->id, 'role' => 'member', 'capabilities' => ['*'], 'status' => 'inactive']);
+        $admin = $this->admin();
+
+        $search = fn (string $q) => $this->actingAs($admin)->get('/admin/ai-calling-settings?q='.urlencode($q))->assertOk();
+
+        // By the owner's email: the owner is listed first, removed members not at all.
+        $search('owner@acme')->assertInertia(fn ($p) => $p->has('orgs', 1)
+            ->where('orgs.0.id', $org->id)
+            ->where('orgs.0.emails', ['owner@acme.test', 'zed.member@acme.test']));
+        // By a team member's email: the one that matched is shown first.
+        $search('zed.member')->assertInertia(fn ($p) => $p->has('orgs', 1)
+            ->where('orgs.0.emails.0', 'zed.member@acme.test'));
+        $search('gone@acme')->assertInertia(fn ($p) => $p->has('orgs', 0));
+        // Searching by name still works.
+        $search($other->name)->assertInertia(fn ($p) => $p->has('orgs', 1)->where('orgs.0.id', $other->id));
+
+        // The credits page searches the same way.
+        $this->actingAs($admin)->get('/admin/ai-calling-credits?q=zed.member')->assertOk()
+            ->assertInertia(fn ($p) => $p->has('orgs', 1)
+                ->where('orgs.0.id', $org->id)
+                ->where('orgs.0.emails', ['zed.member@acme.test', 'owner@acme.test']));
+        $this->actingAs($admin)->get('/admin/ai-calling-credits?q=gone%40acme')
+            ->assertInertia(fn ($p) => $p->has('orgs', 0));
+    }
+
     public function test_a_workspace_can_be_unlimited_while_the_platform_uses_credits(): void
     {
         config()->set('ai_calling.billing.unlimited', false);

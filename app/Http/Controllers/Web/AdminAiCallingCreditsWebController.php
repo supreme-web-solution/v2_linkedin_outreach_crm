@@ -20,11 +20,17 @@ class AdminAiCallingCreditsWebController extends Controller
         $q = trim((string) $request->query('q', ''));
 
         $orgs = V2Organization::query()
-            ->when($q !== '', fn ($query) => $query->where('name', 'like', "%{$q}%"))
+            ->matchingNameOrEmail($q)
+            ->with('activeUsers')
             ->orderBy('name')
             ->limit(25)
             ->get(['id', 'name'])
-            ->map(fn ($o) => ['id' => $o->id, 'name' => $o->name, 'balance' => round($credits->balance($o->id), 2)]);
+            ->map(fn ($o) => [
+                'id' => $o->id,
+                'name' => $o->name,
+                'emails' => $o->memberEmails($q),
+                'balance' => round($credits->balance($o->id), 2),
+            ]);
 
         $recent = VoiceUsageLedger::query()
             ->whereIn('type', ['credit_purchase', 'admin_grant', 'admin_adjustment'])

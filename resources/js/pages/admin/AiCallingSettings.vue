@@ -28,6 +28,7 @@ interface Setting {
 interface Org {
     id: number;
     name: string;
+    emails: string[];
     balance: number;
     unlimited: 'default' | 'on' | 'off';
     max_numbers: number | null;
@@ -129,14 +130,18 @@ function saveOrg(o: Org) {
                 </div>
             </header>
             <form class="flex gap-2 border-b border-border p-4" @submit.prevent="find">
-                <input v-model="search" placeholder="Search workspaces" class="h-9 flex-1 rounded-md border bg-background px-3 text-sm" />
+                <input v-model="search" placeholder="Search by workspace name or email" aria-label="Search by workspace name or email" class="h-9 flex-1 rounded-md border bg-background px-3 text-sm" />
                 <Button type="submit" variant="outline">Search</Button>
             </form>
             <div v-if="!orgs.length" class="p-6 text-center text-sm text-muted-foreground">No workspaces found.</div>
             <div class="divide-y divide-border">
                 <div v-for="o in orgs" :key="o.id" class="flex flex-wrap items-center justify-between gap-3 p-4">
-                    <div class="min-w-0 basis-48">
+                    <div class="min-w-0 flex-1 basis-64">
                         <div class="truncate text-sm font-medium">{{ o.name }}</div>
+                        <div v-if="o.emails.length" class="flex gap-1 text-xs text-muted-foreground" :title="o.emails.join(', ')">
+                            <span class="truncate">{{ o.emails[0] }}</span>
+                            <span v-if="o.emails.length > 1" class="shrink-0">+{{ o.emails.length - 1 }} more</span>
+                        </div>
                         <div class="text-xs text-muted-foreground">{{ o.balance.toLocaleString() }} credits</div>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">

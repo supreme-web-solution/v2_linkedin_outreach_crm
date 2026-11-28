@@ -14,7 +14,7 @@ defineOptions({
 });
 
 const props = defineProps<{
-    orgs: { id: number; name: string; balance: number }[];
+    orgs: { id: number; name: string; emails: string[]; balance: number }[];
     recent: { id: number; organization: string | null; credits: number; description: string | null; at: string | null }[];
     q: string;
 }>();
@@ -41,28 +41,34 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(undefin
         <h1 class="mb-4 flex items-center gap-2 text-2xl font-semibold"><Coins class="size-6" /> AI Calling credits</h1>
 
         <form class="mb-4 flex gap-2" @submit.prevent="find">
-            <input v-model="search" placeholder="Search organizations" class="h-9 flex-1 rounded-md border bg-background px-3 text-sm" />
+            <input v-model="search" placeholder="Search by workspace name or email" aria-label="Search by workspace name or email" class="h-9 flex-1 rounded-md border bg-background px-3 text-sm" />
             <button class="h-9 rounded-md border px-4 text-sm">Search</button>
         </form>
 
         <div class="mb-6 grid gap-6 md:grid-cols-2">
             <ul class="divide-y rounded-lg border bg-card">
-                <li v-if="!orgs.length" class="p-4 text-sm text-muted-foreground">No organizations found.</li>
+                <li v-if="!orgs.length" class="p-4 text-sm text-muted-foreground">No workspaces found.</li>
                 <li
                     v-for="o in orgs"
                     :key="o.id"
-                    class="flex cursor-pointer items-center justify-between p-3 text-sm hover:bg-muted/50"
+                    class="flex cursor-pointer items-center justify-between gap-3 p-3 text-sm hover:bg-muted/50"
                     :class="form.organization_id === o.id ? 'bg-muted' : ''"
                     @click="form.organization_id = o.id"
                 >
-                    <span>{{ o.name }}</span>
-                    <span class="text-muted-foreground">{{ o.balance.toLocaleString() }} credits</span>
+                    <div class="min-w-0">
+                        <div class="truncate">{{ o.name }}</div>
+                        <div v-if="o.emails.length" class="flex gap-1 text-xs text-muted-foreground" :title="o.emails.join(', ')">
+                            <span class="truncate">{{ o.emails[0] }}</span>
+                            <span v-if="o.emails.length > 1" class="shrink-0">+{{ o.emails.length - 1 }} more</span>
+                        </div>
+                    </div>
+                    <span class="shrink-0 text-muted-foreground">{{ o.balance.toLocaleString() }} credits</span>
                 </li>
             </ul>
 
             <form class="space-y-3 rounded-lg border bg-card p-4" @submit.prevent="grant">
                 <div class="text-sm font-medium">
-                    {{ form.organization_id ? orgs.find((o) => o.id === form.organization_id)?.name ?? 'Selected organization' : 'Pick an organization on the left' }}
+                    {{ form.organization_id ? orgs.find((o) => o.id === form.organization_id)?.name ?? 'Selected workspace' : 'Pick a workspace on the left' }}
                 </div>
                 <label class="block text-sm">
                     Credits (negative to remove)

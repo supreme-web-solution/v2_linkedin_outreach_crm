@@ -32,6 +32,8 @@ return [
         // Voice API lives under /api/v1 (the inbox/WhatsApp client uses a different base).
         'base_url' => rtrim((string) env('ZERNIO_VOICE_BASE_URL', 'https://zernio.com/api'), '/'),
         'api_key' => env('ZERNIO_API_KEY'),
+        // Profile that bought numbers are filed under. Empty = the account's default profile.
+        'profile_id' => env('ZERNIO_PROFILE_ID'),
         'retell_sip_host' => env('ZERNIO_RETELL_SIP_HOST', 'sip.retellai.com'),
         'retell_sip_port' => (int) env('ZERNIO_RETELL_SIP_PORT', 5060),
         'retell_sip_transport' => env('ZERNIO_RETELL_SIP_TRANSPORT', 'tcp'),

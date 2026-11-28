@@ -46,6 +46,10 @@ class AiCallingNumbersTest extends TestCase
                 ['_id' => 'num_C', 'phoneNumber' => '+14155550102', 'status' => 'releasing', 'country' => 'US'],
             ]], 200),
             'api.retellai.com/import-phone-number' => Http::response(['phone_number' => 'x'], 201),
+            'zernio.com/api/v1/profiles' => Http::response(['profiles' => [
+                ['_id' => 'prof_other', 'name' => 'Someone else', 'isDefault' => false],
+                ['_id' => 'prof_default', 'name' => 'Default', 'isDefault' => true],
+            ]], 200),
         ]);
     }
 
@@ -114,6 +118,46 @@ class AiCallingNumbersTest extends TestCase
 
         $this->assertSame('num_NEW', VoicePhoneNumber::query()->where('e164', '+442071234567')->value('zernio_number_id'));
         $this->assertTrue(VoiceAuditLog::query()->where('action', 'number_connected')->exists());
+        // The default profile is looked up and sent without anyone typing it.
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && $r['profileId'] === 'prof_default');
+    }
+
+    public function test_a_configured_profile_is_used_without_a_lookup(): void
+    {
+        config()->set('ai_calling.zernio.profile_id', 'prof_chosen');
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers/purchase' => Http::response(['phoneNumber' => ['id' => 'num_NEW', 'phoneNumber' => '+442071234567']], 200),
+        ]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])->assertSessionHas('success');
+
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && $r['profileId'] === 'prof_chosen');
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/v1/profiles'));
+    }
+
+    public function test_nothing_is_bought_without_a_profile(): void
+    {
+        $this->fakeCarrier(['zernio.com/api/v1/profiles' => Http::response(['profiles' => [['_id' => 'prof_x', 'isDefault' => false]]], 200)]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])
+            ->assertSessionHas('error', 'We could not set up that number right now. Please try again, or contact support.');
+
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase'));
+        $this->assertSame(0, VoicePhoneNumber::query()->count());
+    }
+
+    public function test_a_payment_setup_reply_connects_nothing_and_stays_vague(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers/purchase' => Http::response(['message' => 'Payment required', 'checkoutUrl' => 'https://pay.example.test/session'], 200),
+        ]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+442071234567', 'country' => 'GB'])
+            ->assertSessionHas('error', 'We could not set up that number right now. Please try again, or contact support.');
+
+        $this->assertSame(0, VoicePhoneNumber::query()->count());
+        // The admin sees where to finish the payment setup.
+        $this->assertStringContainsString('https://pay.example.test/session', VoiceAuditLog::query()->where('action', 'number_connect_failed')->latest('id')->first()->meta['error']);
     }
 
     public function test_buying_can_be_switched_off_and_provider_errors_stay_vague(): void

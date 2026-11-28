@@ -156,8 +156,14 @@ const adminNavItems = computed<NavItem[]>(() => {
         items.push({ title: 'Users', href: '/admin/users', icon: Users });
         items.push({ title: 'AI Calling settings', href: '/admin/ai-calling-settings', icon: Settings });
         items.push({ title: 'AI Calling credits', href: '/admin/ai-calling-credits', icon: Coins });
-        items.push({ title: 'Soci errors', href: '/admin/ai-errors', icon: AlertTriangle });
-        items.push({ title: 'Error log', href: '/admin/error-log', icon: AlertTriangle });
+        items.push({
+            title: 'Errors',
+            icon: AlertTriangle,
+            children: [
+                { title: 'Error log', href: '/admin/error-log', icon: FileText },
+                { title: 'Soci errors', href: '/admin/ai-errors', icon: Bot },
+            ],
+        });
     }
     return items;
 });

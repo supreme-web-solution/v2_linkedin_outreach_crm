@@ -23,14 +23,16 @@ class AdminAiCallingSettingsWebController extends Controller
         $q = trim((string) $request->query('q', ''));
 
         $orgs = V2Organization::query()
-            ->when($q !== '', fn ($query) => $query->where('name', 'like', "%{$q}%"))
+            ->matchingNameOrEmail($q)
+            ->with('activeUsers')
             ->orderBy('name')->limit(20)->get(['id', 'name'])
-            ->map(function ($o) use ($credits) {
+            ->map(function ($o) use ($credits, $q) {
                 $row = VoiceSetting::query()->where('organization_id', $o->id)->first(['unlimited', 'max_numbers']);
 
                 return [
                     'id' => $o->id,
                     'name' => $o->name,
+                    'emails' => $o->memberEmails($q),
                     'balance' => round($credits->balance($o->id), 2),
                     'unlimited' => $row?->unlimited === null ? 'default' : ($row->unlimited ? 'on' : 'off'),
                     'max_numbers' => $row?->max_numbers,
