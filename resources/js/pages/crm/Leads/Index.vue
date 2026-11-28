@@ -4,6 +4,7 @@ import AppSelectionCheckbox from '@/components/AppSelectionCheckbox.vue';
 import { Eye, FileSpreadsheet, Layers, Link2, Pencil, Plus, Search, Trash2, Upload, Users2, X } from '@lucide/vue';
 import { computed, onMounted, ref, watch } from 'vue';
 import ClientPagination from '@/components/crm/ClientPagination.vue';
+import LinkedInLeadSearchModal from '@/components/crm/LinkedInLeadSearchModal.vue';
 import LinkedInPageHeading from '@/components/crm/LinkedInPageHeading.vue';
 import OutreachImportListPanel from '@/components/outreach/OutreachImportListPanel.vue';
 import { Button } from '@/components/ui/button';
@@ -50,6 +51,7 @@ const props = defineProps<{
         linkedin_leads: number;
         imported_leads: number;
     };
+    linkedinConnected: boolean;
 }>();
 
 type LeadTab = 'all' | 'linkedin' | 'instagram' | 'imported';
@@ -58,6 +60,7 @@ const activeTab = ref<LeadTab>('all');
 const importModalOpen = ref(false);
 const profileModalOpen = ref(false);
 const igSearchModalOpen = ref(false);
+const liSearchModalOpen = ref(false);
 const profileUrl = ref('');
 const profileListName = ref('');
 const profileBusy = ref(false);
@@ -320,6 +323,11 @@ function onListImported() {
     router.reload({ only: ['importLists', 'stats'] });
 }
 
+function onLinkedInSaved() {
+    activeTab.value = 'linkedin';
+    router.reload({ only: ['lists', 'stats'] });
+}
+
 function fmtDate(iso: string | null): string {
     return iso ? iso.slice(0, 10) : '—';
 }
@@ -348,7 +356,7 @@ const emptyState = computed(() => {
             return {
                 icon: Layers,
                 title: 'No LinkedIn lists yet',
-                description: 'Harvest audiences from Competitor Active Followers or import leads via the extension.',
+                description: 'Search LinkedIn by filters or paste a search or profile URL. Lists from the browser extension and Competitor Active Followers appear here too.',
             };
         case 'instagram':
             return {
@@ -383,11 +391,15 @@ const liIcon = brandIconSrc('linkedin');
         <div class="flex flex-wrap items-start justify-between gap-3">
             <LinkedInPageHeading title="Leads" show-badge>
                 <template #subtitle>
-                    LinkedIn audiences, Instagram keyword search, and spreadsheet imports.
+                    LinkedIn search, Instagram keyword search, and spreadsheet imports.
                 </template>
             </LinkedInPageHeading>
-            <div class="flex flex-wrap items-center gap-2 shrink-0">
-                <Button class="gap-2" @click="igSearchModalOpen = true">
+            <div class="flex max-w-full flex-wrap items-center gap-2">
+                <Button class="gap-2" @click="liSearchModalOpen = true">
+                    <span class="inline-flex rounded bg-white p-0.5"><img :src="liIcon" alt="" class="h-3.5 w-3.5" /></span>
+                    Find LinkedIn leads
+                </Button>
+                <Button variant="outline" class="gap-2" @click="igSearchModalOpen = true">
                     <img :src="igIcon" alt="" class="h-4 w-4" />
                     Find Instagram leads
                 </Button>
@@ -529,6 +541,10 @@ const liIcon = brandIconSrc('linkedin');
                 <img :src="igIcon" alt="" class="h-4 w-4" />
                 Find Instagram leads
             </Button>
+            <Button v-else class="gap-2" @click="liSearchModalOpen = true">
+                <Search class="h-4 w-4" />
+                Find LinkedIn leads
+            </Button>
         </div>
 
         <div v-else class="overflow-hidden rounded-xl border border-border bg-card">
@@ -630,6 +646,8 @@ const liIcon = brandIconSrc('linkedin');
         </DialogContent>
     </Dialog>
 
+    <LinkedInLeadSearchModal v-model:open="liSearchModalOpen" :connected="linkedinConnected" @saved="onLinkedInSaved" />
+
     <Dialog v-model:open="igSearchModalOpen">
         <DialogContent class="sm:max-w-md">
             <DialogHeader>
@@ -638,7 +656,7 @@ const liIcon = brandIconSrc('linkedin');
                     Find Instagram leads
                 </DialogTitle>
                 <DialogDescription>
-                    Mindcase Search mode — keyword to find Instagram accounts (e.g. coffee, nasa). Max 100 results. Instagram handle is filled; other channels stay empty.
+                    Search Instagram accounts by keyword (e.g. coffee, nasa). Up to 100 results. Only the Instagram handle is filled in.
                 </DialogDescription>
             </DialogHeader>
             <div class="flex flex-col gap-3">

@@ -7,6 +7,7 @@ use App\Models\V2EspDelivery;
 use App\Models\V2EspIntegration;
 use App\V2\Outreach\OutreachChannelRegistry;
 use App\V2\Services\ChannelConnectionService;
+use App\V2\Services\AppErrorRecorder;
 use App\V2\Services\IntegrationUserErrorMapper;
 use App\V2\Services\LinkedInConnectionService;
 use Illuminate\Http\RedirectResponse;
@@ -38,6 +39,13 @@ class IntegrationWebController extends Controller
                 'error_title' => mb_substr((string) $request->query('error_title', ''), 0, 200),
                 'error_detail' => mb_substr((string) $request->query('error_detail', ''), 0, 500),
             ]);
+
+            AppErrorRecorder::recordFailedSignIn(
+                $channelKey !== '' ? $channelKey : 'linkedin',
+                (string) $request->query('error_type', ''),
+                (string) $request->query('error_title', ''),
+                (string) $request->query('error_detail', ''),
+            );
 
             $label = $channelKey !== '' ? OutreachChannelRegistry::channelLabel($channelKey) : 'LinkedIn';
 

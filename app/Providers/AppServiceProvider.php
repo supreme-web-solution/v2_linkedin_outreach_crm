@@ -2,9 +2,16 @@
 
 namespace App\Providers;
 
+use App\V2\Services\AppErrorRecorder;
+use Illuminate\Http\Client\Events\ConnectionFailed;
+use Illuminate\Http\Client\Events\ResponseReceived;
+use Illuminate\Log\Events\MessageLogged;
 use Carbon\CarbonImmutable;
+use Illuminate\Queue\Events\JobProcessing;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -37,6 +44,21 @@ class AppServiceProvider extends ServiceProvider
         $this->configureHorizonSlackAlerts();
         $this->configureSeoDefaults();
         $this->configureAiFailoverLogging();
+        $this->recordErrorsForAdmins();
+    }
+
+    /** Failed calls to outside services and logged errors feed the admin error log. */
+    private function recordErrorsForAdmins(): void
+    {
+        Event::listen(ResponseReceived::class, [AppErrorRecorder::class, 'fromResponse']);
+        Event::listen(ConnectionFailed::class, [AppErrorRecorder::class, 'fromConnectionFailure']);
+        Event::listen(MessageLogged::class, [AppErrorRecorder::class, 'fromLog']);
+
+        // So the log can say which background task hit an error.
+        Queue::before(fn (JobProcessing $event) => AppErrorRecorder::setBackgroundTask($event->job->resolveName()));
+        Queue::after(fn () => AppErrorRecorder::setBackgroundTask(null));
+        // A failed job is reported after it ends, so its name is only dropped before the next one.
+        Queue::looping(fn () => AppErrorRecorder::setBackgroundTask(null));
     }
 
     /** Admin-saved AI Calling settings override the env defaults. */

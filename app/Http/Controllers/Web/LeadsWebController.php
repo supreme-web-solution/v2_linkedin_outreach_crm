@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\V2\LeadController;
 use App\Jobs\FetchAudienceEmailBatchJob;
 use App\Jobs\FetchAudienceEmailJob;
 use App\Jobs\FetchSnEmailBatchJob;
@@ -20,12 +21,14 @@ use App\Models\V2OutreachImportList;
 use App\V2\Ai\Services\InstagramAudienceBuilderService;
 use App\V2\Ai\Services\LinkedInAudienceBuilderService;
 use App\V2\Integrations\Mindcase\MindcaseClient;
+use App\V2\Integrations\Unipile\UnipileProvider;
 use App\V2\Outreach\OutreachImportListService;
 use App\V2\Outreach\OutreachContactEnrichmentService;
 use App\V2\Outreach\OutreachLeadContactResolver;
 use App\V2\Outreach\OutreachLeadReadinessService;
 use App\V2\Services\DashboardStatsService;
 use App\V2\Services\EmailEnrichmentLimiter;
+use App\V2\Services\IntegrationUserErrorMapper;
 use App\V2\Services\LeadListService;
 use App\V2\Web\LeadListStatsService;
 use Illuminate\Http\JsonResponse;
@@ -33,6 +36,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -92,7 +97,111 @@ class LeadsWebController extends Controller
             'lists' => $lists,
             'importLists' => $importLists,
             'stats' => $stats,
+            'linkedinConnected' => V2IntegrationAccount::activeUnipileAccountId((int) $userId) !== null,
         ]);
+    }
+
+    /**
+     * Pull LinkedIn leads from the app with the same filters, search URL or profile URL
+     * the browser extension offers. Searching and saving is shared with the extension.
+     */
+    public function searchLinkedIn(Request $request, LeadController $leadSearch): JsonResponse
+    {
+        foreach (['linkedin_url', 'profile_url'] as $field) {
+            $url = trim((string) $request->input($field, ''));
+            if ($url !== '' && ! preg_match('#^https?://#i', $url)) {
+                $request->merge([$field => 'https://'.$url]);
+            }
+        }
+
+        // Web routes redirect on a failed validate(), so answer in JSON here.
+        $validator = Validator::make($request->all(), [
+            'audience_name' => ['required', 'string', 'max:120'],
+            'profile_url' => ['nullable', 'string', 'regex:~linkedin\.com/in/[^/?#]+~i'],
+            'linkedin_url' => ['nullable', 'string'],
+        ], [
+            'audience_name.required' => 'Give this list a name.',
+            'profile_url.regex' => 'Paste a profile link that looks like linkedin.com/in/username.',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['ok' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $criteria = ['profile_url', 'linkedin_url', 'keywords', 'title', 'current_company', 'past_company', 'school', 'location'];
+        if (! collect($criteria)->contains(fn (string $field) => $request->filled($field))) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Add at least one of keywords, job title, company, school or location.',
+            ], 422);
+        }
+
+        /** @var User $user */
+        $user = Auth::user();
+        $request->merge(['audience_name' => trim((string) $request->input('audience_name')), 'persist_results' => true]);
+        $request->attributes->set('v2User', $user);
+        $request->attributes->set('v2OrganizationId', (int) ($user->current_organization_id ?? 0));
+        $request->attributes->set('plainErrors', true);
+
+        try {
+            $response = $leadSearch->search($request);
+        } catch (ValidationException $e) {
+            return response()->json(['ok' => false, 'message' => $e->validator->errors()->first()], 422);
+        }
+        $result = $response->getData(true);
+
+        if (! $response->isSuccessful()) {
+            $errorCode = $result['error_code'] ?? null;
+
+            return response()->json([
+                'ok' => false,
+                'error_code' => $errorCode,
+                'message' => $errorCode === 'no_linkedin_account'
+                    ? 'Connect your LinkedIn account on the Integrations page first.'
+                    : ($result['message'] ?? 'The LinkedIn search could not be completed. Please try again.'),
+            ], $response->getStatusCode());
+        }
+
+        $count = (int) ($result['stored_count'] ?? 0);
+        if ($count === 0) {
+            return response()->json(['ok' => false, 'message' => 'No leads were found. Try broader filters.'], 422);
+        }
+
+        $listHash = (string) $result['source_external_id'];
+
+        return response()->json([
+            'ok' => true,
+            'message' => $count.($count === 1 ? ' lead' : ' leads').' saved to "'.$result['audience_name'].'".',
+            'total_leads' => $count,
+            'redirect' => url('/leads/'.urlencode($listHash).'?src=sn'),
+        ]);
+    }
+
+    /** Location suggestions for the LinkedIn search filters. */
+    public function linkedInLocations(Request $request, UnipileProvider $provider): JsonResponse
+    {
+        $query = trim((string) $request->query('q', ''));
+        if (mb_strlen($query) < 2 || mb_strlen($query) > 200) {
+            return response()->json(['ok' => false, 'message' => 'Type at least two letters of the place.'], 422);
+        }
+
+        $accountId = V2IntegrationAccount::activeUnipileAccountId((int) Auth::id());
+        if (! $accountId) {
+            return response()->json([
+                'ok' => false,
+                'error_code' => 'no_linkedin_account',
+                'message' => 'Connect your LinkedIn account on the Integrations page first.',
+            ], 422);
+        }
+
+        try {
+            $items = $provider->listClassicSearchParameters($accountId, 'LOCATION', $query, 20, throwOnFailure: true);
+        } catch (\Throwable $e) {
+            IntegrationUserErrorMapper::log($e, 'LinkedIn location lookup failed', ['user_id' => Auth::id()]);
+
+            return response()->json(['ok' => false, 'message' => IntegrationUserErrorMapper::forLeadSearch($e)], 422);
+        }
+
+        return response()->json(['ok' => true, 'items' => $items]);
     }
 
     public function show(Request $request, string $listId): Response
@@ -263,7 +372,7 @@ class LeadsWebController extends Controller
         $limit = max(1, min(100, (int) ($data['limit'] ?? 25)));
 
         if (! app(MindcaseClient::class)->configured()) {
-            $msg = 'Add MINDCASE_API_KEY from https://console.mindcase.co to search Instagram.';
+            $msg = 'Instagram search is not available right now. Please contact your administrator.';
             if ($wantsJson) {
                 return response()->json(['ok' => false, 'message' => $msg], 422);
             }
@@ -359,8 +468,8 @@ class LeadsWebController extends Controller
                 );
                 if ($built === null) {
                     $hint = app(MindcaseClient::class)->configured()
-                        ? 'Mindcase returned no profile for that handle.'
-                        : 'Add MINDCASE_API_KEY from https://console.mindcase.co to fetch Instagram profiles.';
+                        ? 'No profile was found for that handle.'
+                        : 'Instagram import is not available right now. Please contact your administrator.';
                     throw new \RuntimeException($hint);
                 }
                 $message = 'Saved Instagram profile into "'.$built['list_name'].'" ('.$built['total_leads'].' lead).';

@@ -112,6 +112,8 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
 
     Route::get('leads', [LeadsWebController::class, 'index'])->name('leads');
     Route::post('leads/search-instagram', [LeadsWebController::class, 'searchInstagram'])->name('leads.search-instagram');
+    Route::post('leads/search-linkedin', [LeadsWebController::class, 'searchLinkedIn'])->name('leads.search-linkedin');
+    Route::get('leads/linkedin-locations', [LeadsWebController::class, 'linkedInLocations'])->name('leads.linkedin-locations');
     Route::post('leads/import-profile', [LeadsWebController::class, 'importFromProfile'])->name('leads.import-profile');
     Route::get('leads/daily-limit', [LeadsWebController::class, 'getDailyLimit'])->name('leads.daily-limit');
     Route::get('leads/pending-count', [LeadsWebController::class, 'getPendingCount'])->name('leads.pending-count');

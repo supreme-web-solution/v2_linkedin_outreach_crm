@@ -3,6 +3,7 @@
 use App\Http\Controllers\Web\AdminAiCallingCreditsWebController;
 use App\Http\Controllers\Web\AdminAiCallingSettingsWebController;
 use App\Http\Controllers\Web\AdminAiErrorLogsWebController;
+use App\Http\Controllers\Web\AdminErrorLogWebController;
 use App\Http\Controllers\Web\AdminUsersWebController;
 use App\Http\Controllers\Web\ResellerUsersWebController;
 use Illuminate\Support\Facades\Route;
@@ -27,6 +28,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('ai-calling-credits', [AdminAiCallingCreditsWebController::class, 'grant'])->name('admin.ai-calling-credits.grant');
 
         Route::get('ai-errors', [AdminAiErrorLogsWebController::class, 'index'])->name('admin.ai-errors');
+        Route::get('error-log', [AdminErrorLogWebController::class, 'index'])->name('admin.error-log');
+        Route::delete('error-log', [AdminErrorLogWebController::class, 'destroy'])->name('admin.error-log.clear');
     });
 
     Route::middleware('reseller')->prefix('reseller')->group(function () {

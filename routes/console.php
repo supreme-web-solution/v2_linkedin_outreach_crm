@@ -75,6 +75,8 @@ Schedule::command('queue:monitor-depth')
 
 Schedule::command('horizon:snapshot')->everyFiveMinutes();
 
+Schedule::command('model:prune', ['--model' => [\App\Models\AppErrorLog::class]])->daily();
+
 Schedule::command('ai:prompt-regression-weekly --days=7 --limit=50')
     ->weeklyOn(1, '07:30')
     ->withoutOverlapping()

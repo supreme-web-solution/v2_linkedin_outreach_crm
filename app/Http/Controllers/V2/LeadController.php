@@ -79,7 +79,7 @@ class LeadController extends Controller
                 $result = ['items' => $elements, 'mode' => 'profile_import'];
             } catch (\Throwable $e) {
                 Log::error('[Search] Profile-URL import failed', ['error' => $e->getMessage()]);
-                return response()->json(['message' => $this->searchFailureMessage('Profile lookup failed', $e)], 422);
+                return response()->json(['message' => $this->searchFailureMessage($request, 'Profile lookup failed', $e)], 422);
             }
         }
 
@@ -102,7 +102,7 @@ class LeadController extends Controller
                 );
             } catch (\Throwable $e) {
                 Log::error('[Search] URL-based search failed', ['error' => $e->getMessage()]);
-                return response()->json(['message' => $this->searchFailureMessage('URL search failed', $e)], 422);
+                return response()->json(['message' => $this->searchFailureMessage($request, 'URL search failed', $e)], 422);
             }
             $elements = UnipileProvider::extractListItems(is_array($result) ? $result : []);
         }
@@ -118,7 +118,7 @@ class LeadController extends Controller
             } catch (\Throwable $e) {
                 Log::error('[Search] Filter search failed', ['error' => $e->getMessage()]);
 
-                return response()->json(['message' => $this->searchFailureMessage('Search failed', $e)], 422);
+                return response()->json(['message' => $this->searchFailureMessage($request, 'Search failed', $e)], 422);
             }
             $elements = UnipileProvider::extractListItems(is_array($result) ? $result : []);
         }
@@ -227,12 +227,13 @@ class LeadController extends Controller
         ]);
     }
 
-    /**
-     * @param  array<string, mixed>  $data
-     * @return array{name: string, list_hash: string}
-     */
-    private function searchFailureMessage(string $prefix, \Throwable $e): string
+    private function searchFailureMessage(Request $request, string $prefix, \Throwable $e): string
     {
+        // The web app never shows the underlying error; admins read it in the error log.
+        if ($request->attributes->get('plainErrors')) {
+            return IntegrationUserErrorMapper::forLeadSearch($e);
+        }
+
         // A problem with our own service access is not the customer's to read or fix.
         if ($e instanceof UnipileException && $e->isServiceAccessError()) {
             return IntegrationUserErrorMapper::forConnection($e, 'LinkedIn');
@@ -241,6 +242,10 @@ class LeadController extends Controller
         return $prefix.': '.$e->getMessage();
     }
 
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array{name: string, list_hash: string}
+     */
     private function resolveAudienceMeta(array $data, User $user): array
     {
         $name = trim((string) ($data['audience_name'] ?? $data['source_name'] ?? ''));

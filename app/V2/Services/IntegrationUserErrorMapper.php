@@ -10,24 +10,6 @@ class IntegrationUserErrorMapper
 {
     public static function forConnection(Throwable $exception, ?string $channelLabel = null): string
     {
-        $message = self::customerMessage($exception, $channelLabel);
-
-        // Platform admins also see what the service actually said.
-        if ($exception instanceof UnipileException && ($user = auth()->user()) && app(EntitlementService::class)->isPlatformAdmin($user)) {
-            $response = is_array($exception->context['response'] ?? null) ? $exception->context['response'] : [];
-            $said = trim(implode(' — ', array_filter([
-                (string) ($response['title'] ?? ''),
-                (string) ($response['detail'] ?? ''),
-            ]))) ?: $exception->getMessage();
-
-            $message .= ' (Admin detail: HTTP '.$exception->statusCode.', '.mb_substr($said, 0, 240).')';
-        }
-
-        return $message;
-    }
-
-    private static function customerMessage(Throwable $exception, ?string $channelLabel): string
-    {
         $channel = $channelLabel !== null && $channelLabel !== ''
             ? $channelLabel
             : 'This channel';
@@ -41,7 +23,8 @@ class IntegrationUserErrorMapper
             }
 
             if ($exception->isServiceAccessError()) {
-                return 'Connections are unavailable right now because of a problem on our side. Please contact support.';
+                // Customers are not told why; the reason is in the log.
+                return 'Connection could not be completed. Please try again or contact your administrator.';
             }
 
             if ($type === 'api/account_restricted') {
@@ -88,6 +71,30 @@ class IntegrationUserErrorMapper
         }
 
         return "{$channel} could not be connected. Please try again or contact your administrator if the problem continues.";
+    }
+
+    /** What a customer sees when pulling LinkedIn leads fails. */
+    public static function forLeadSearch(Throwable $exception): string
+    {
+        if ($exception instanceof UnipileException) {
+            if ($exception->isServiceAccessError()) {
+                return self::forConnection($exception, 'LinkedIn');
+            }
+
+            if ($exception->statusCode === 429) {
+                return 'LinkedIn is limiting searches right now. Please wait a few minutes and try again.';
+            }
+
+            if ($exception->statusCode === 401) {
+                return 'Your LinkedIn account needs to be reconnected on the Integrations page.';
+            }
+
+            if ($exception->statusCode === 404) {
+                return 'Nothing was found at that address. Check the link and try again.';
+            }
+        }
+
+        return 'The LinkedIn search could not be completed. Please try again in a few minutes.';
     }
 
     public static function log(Throwable $exception, string $action, array $context = []): void

@@ -2,6 +2,7 @@
 
 namespace App\V2\Integrations\Unipile;
 
+use App\V2\Services\AppErrorRecorder;
 use App\Models\V2IntegrationAccount;
 use App\V2\Contracts\Providers\AccountProviderInterface;
 use App\V2\Contracts\Providers\InvitationProviderInterface;
@@ -191,15 +192,21 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
 
         // ── Outbound request log ──────────────────────────────────────────────
         $logPayload = $payload;
-        if (isset($logPayload['access_token'])) {
-            $logPayload['access_token'] = substr((string)$logPayload['access_token'], 0, 8).'…[redacted]';
+        foreach (['access_token', 'premium_access_token', 'password', 'credentials', 'config', 'proxy'] as $secret) {
+            if (isset($logPayload[$secret])) {
+                $logPayload[$secret] = '[redacted]';
+            }
         }
         Log::debug('[Unipile] → '.$normalizedMethod.' '.$endpoint, [
             'payload' => $logPayload,
         ]);
 
         try {
-            $response = $this->client($normalizedMethod === 'GET')->send($normalizedMethod, $endpoint, $options)->throw();
+            // A "not found" while checking whether someone is reachable is a normal answer.
+            $response = AppErrorRecorder::ignoring(
+                $quiet ? [404, 422] : [],
+                fn () => $this->client($normalizedMethod === 'GET')->send($normalizedMethod, $endpoint, $options)->throw(),
+            );
         } catch (RequestException $exception) {
             $status = $exception->response?->status() ?? 502;
             $responseBody = $exception->response?->json();
@@ -792,7 +799,17 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
 
     public function getAccount(string $accountId): array
     {
-        return $this->request('GET', sprintf($this->endpoint('get_account'), rawurlencode($accountId)));
+        try {
+            return $this->request('GET', sprintf($this->endpoint('get_account'), rawurlencode($accountId)));
+        } catch (UnipileException $e) {
+            // When our key is refused, this route answers with a misleading "Hosted Auth Session
+            // is missing". The account list reports the real reason, so let it throw that instead.
+            if ($e->type() === 'api/missing_authorization') {
+                $this->request('GET', $this->endpoint('list_accounts'), ['limit' => 1]);
+            }
+
+            throw $e;
+        }
     }
 
     /**
@@ -1014,7 +1031,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
      *
      * @return list<array{id: string, label: string}>
      */
-    public function listClassicSearchParameters(string $accountId, string $type, string $keywords, int $limit = 20): array
+    public function listClassicSearchParameters(string $accountId, string $type, string $keywords, int $limit = 20, bool $throwOnFailure = false): array
     {
         $type = strtoupper(trim($type));
         // v1 COMMON CONNECTIONS → v2 CLASSIC RELATION
@@ -1034,7 +1051,11 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                 'keywords' => $keywords,
                 'limit' => $limit,
             ]);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            if ($throwOnFailure) {
+                throw $e;
+            }
+
             return [];
         }
 
@@ -2001,7 +2022,8 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                     (string) ($exception->response?->body() ?? $exception->getMessage()),
                     $status,
                 ),
-                $status
+                $status,
+                ['method' => 'POST', 'endpoint' => $endpoint, 'response' => $exception->response?->json()]
             );
         }
 

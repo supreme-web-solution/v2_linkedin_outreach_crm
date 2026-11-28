@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\V2IntegrationAccount;
 use App\Models\V2ProviderEvent;
 use App\V2\Ai\Services\OnboardingWizardService;
+use App\V2\Integrations\Unipile\UnipileException;
 use App\V2\Integrations\Unipile\UnipileProvider;
 use App\V2\Services\ChannelConnectionService;
 use App\V2\Services\LinkedInConnectionService;
@@ -57,14 +58,27 @@ class UnipileConnectionErrorsTest extends TestCase
         $this->assertSame('acc_1', $account->getUnipileAccountId());
     }
 
-    public function test_the_connect_button_explains_that_the_problem_is_on_our_side(): void
+    public function test_the_connect_button_does_not_say_why_the_service_refused_us(): void
     {
         $this->fakeLocked();
 
         $this->actingAs($this->user)
             ->post('/integrations/channels/whatsapp/connect')
             ->assertRedirect('/integrations')
-            ->assertSessionHas('error', 'Connections are unavailable right now because of a problem on our side. Please contact support.');
+            ->assertSessionHas('error', 'Connection could not be completed. Please try again or contact your administrator.');
+    }
+
+    public function test_an_account_lookup_reports_why_the_service_refused_us(): void
+    {
+        $this->fakeLocked();
+
+        try {
+            app(UnipileProvider::class)->getAccount('acc_1');
+            $this->fail('The lookup should surface the error.');
+        } catch (UnipileException $e) {
+            $this->assertSame('api/insufficient_permissions', $e->type());
+            $this->assertStringContainsString('Organization locked', $e->getMessage());
+        }
     }
 
     public function test_onboarding_connect_does_not_show_the_raw_service_error(): void
@@ -79,7 +93,7 @@ class UnipileConnectionErrorsTest extends TestCase
             ->connect($request, app(OnboardingWizardService::class), 'whatsapp');
 
         $data = $response->getData(true);
-        $this->assertSame('Connections are unavailable right now because of a problem on our side. Please contact support.', $data['message']);
+        $this->assertSame('Connection could not be completed. Please try again or contact your administrator.', $data['message']);
         $this->assertArrayNotHasKey('hint', $data);
     }
 
