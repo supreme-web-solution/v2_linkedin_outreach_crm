@@ -37,6 +37,19 @@ class AiCallingWebTest extends TestCase
         }
     }
 
+    public function test_agents_page_offers_voices_with_a_sample_of_the_default_one(): void
+    {
+        config()->set('ai_calling.retell.default_voice_id', 'voice_default');
+        $voice = fn (string $id, string $name) => ['voice_id' => $id, 'voice_name' => $name, 'gender' => 'female', 'accent' => 'American', 'preview_audio_url' => "https://cdn.example.test/{$id}.mp3"];
+        // The default repeats another voice's name, so it is left out of the list but still has its sample.
+        Http::fake(['api.retellai.com/list-voices' => Http::response([$voice('voice_a', 'Ava'), $voice('voice_default', 'Ava')])]);
+
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertOk()->assertInertia(fn ($p) => $p
+            ->has('voices', 1)
+            ->where('voices.0.preview', 'https://cdn.example.test/voice_a.mp3')
+            ->where('default_voice_sample', 'https://cdn.example.test/voice_default.mp3'));
+    }
+
     public function test_agent_is_created_from_template_and_published_with_version_snapshot(): void
     {
         Http::fake([

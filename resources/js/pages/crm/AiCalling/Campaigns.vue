@@ -1,11 +1,30 @@
 <script setup lang="ts">
-import EmptyState from '@/components/ui/EmptyState.vue';
-import AppSelect from '@/components/ui/AppSelect.vue';
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { Megaphone, Pause, Play, Plus, Square, Upload } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
+import HeroPanel from '@/components/ai-calling/HeroPanel.vue';
+import StatusPill from '@/components/ai-calling/StatusPill.vue';
+import AppSelect from '@/components/ui/AppSelect.vue';
 import { Button } from '@/components/ui/button';
+import { voiceAvatar, voicePersona } from '@/lib/voiceAgents';
+import {
+    CalendarCheck,
+    Check,
+    ChevronDown,
+    Clock,
+    FileUp,
+    Megaphone,
+    Pause,
+    Play,
+    Plus,
+    Repeat,
+    SlidersHorizontal,
+    Square,
+    Star,
+    Ticket,
+    Upload,
+    X,
+} from '@lucide/vue';
 
 defineOptions({
     layout: {
@@ -22,7 +41,7 @@ interface Campaign {
     name: string;
     status: string;
     objective: string;
-    agent: { id: number; name: string } | null;
+    agent: { id: number; name: string; template?: string } | null;
     contacts_total: number;
     contacts_pending: number;
     contacts_excluded: number;
@@ -36,12 +55,20 @@ interface Campaign {
 
 const props = defineProps<{
     campaigns: Campaign[];
-    agents: { id: number; name: string; business_name: string }[];
+    agents: {
+        id: number;
+        name: string;
+        business_name: string;
+        template?: string;
+    }[];
     numbers: { id: number; e164: string; label: string | null }[];
     defaults: Record<string, any>;
     timezone: string;
 }>();
 
+const ready = computed(
+    () => props.agents.length > 0 && props.numbers.length > 0,
+);
 const showForm = ref(props.campaigns.length === 0);
 const form = useForm({
     name: '',
@@ -58,134 +85,599 @@ const form = useForm({
     retry_interval_minutes: props.defaults.retry_interval_minutes as number,
     max_call_seconds: props.defaults.max_call_seconds as number,
 });
+const moreOpen = ref(false);
+
+const objectives = [
+    { value: 'lead_qualification', label: 'Qualify leads', icon: Star },
+    {
+        value: 'appointment_booking',
+        label: 'Book appointments',
+        icon: CalendarCheck,
+    },
+    { value: 'follow_up', label: 'Follow up', icon: Repeat },
+    { value: 'event_registration', label: 'Event sign-ups', icon: Ticket },
+];
+const objectiveLabel = (value: string) =>
+    objectives.find((o) => o.value === value)?.label ??
+    value.replace(/_/g, ' ');
 
 const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
 function toggleDay(d: number) {
     const i = form.calling_days.indexOf(d);
-    if (i >= 0) form.calling_days.splice(i, 1);
-    else form.calling_days.push(d);
+
+    if (i >= 0) {
+        form.calling_days.splice(i, 1);
+    } else {
+        form.calling_days.push(d);
+    }
+}
+
+const advanced = [
+    'max_concurrent',
+    'daily_call_limit',
+    'max_attempts',
+    'retry_interval_minutes',
+    'max_call_seconds',
+    'timezone',
+];
+
+function submit() {
+    form.post('/ai-calling/campaigns', {
+        preserveScroll: true,
+        onSuccess: () => {
+            showForm.value = false;
+            form.reset('name');
+        },
+        onError: (errors) => {
+            moreOpen.value =
+                moreOpen.value || advanced.some((k) => k in errors);
+        },
+    });
 }
 
 const importing = ref<number | null>(null);
-const csv = ref('name,phone,company,job_title,country,timezone,consent_status,consent_source,consent_evidence\n');
+const csvHeader =
+    'name,phone,company,job_title,country,timezone,consent_status,consent_source,consent_evidence\n';
+const csv = ref(csvHeader);
+const fileName = ref('');
+
 function importCsv(c: Campaign) {
-    router.post(`/ai-calling/campaigns/${c.id}/contacts`, { csv: csv.value }, { preserveScroll: true, onSuccess: () => (importing.value = null) });
+    router.post(
+        `/ai-calling/campaigns/${c.id}/contacts`,
+        { csv: csv.value },
+        { preserveScroll: true, onSuccess: () => (importing.value = null) },
+    );
 }
+
 function readFile(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0];
-    if (f) f.text().then((t) => (csv.value = t));
+
+    if (f) {
+        fileName.value = f.name;
+        f.text().then((t) => (csv.value = t));
+    }
 }
+
 function act(c: Campaign, action: 'start' | 'pause' | 'resume' | 'stop') {
-    if (action === 'stop' && !confirm('Stop this campaign for good?')) return;
-    router.post(`/ai-calling/campaigns/${c.id}/status`, { action }, { preserveScroll: true });
+    if (action === 'stop' && !confirm('Stop this campaign for good?')) {
+        return;
+    }
+
+    router.post(
+        `/ai-calling/campaigns/${c.id}/status`,
+        { action },
+        { preserveScroll: true },
+    );
 }
-const pill: Record<string, string> = {
-    running: 'bg-green-100 text-green-700',
-    paused: 'bg-amber-100 text-amber-700',
-    stopped: 'bg-red-100 text-red-700',
-    draft: 'bg-muted text-muted-foreground',
-};
+
+const statusTone = (status: string) =>
+    (
+        ({
+            running: 'green',
+            paused: 'amber',
+            stopped: 'red',
+            completed: 'blue',
+        }) as const
+    )[status as 'running'] ?? 'grey';
+
+/** Share of contacts that are no longer waiting to be called. */
+const progress = (c: Campaign) =>
+    c.contacts_total
+        ? Math.round(
+              ((c.contacts_total - c.contacts_pending) / c.contacts_total) *
+                  100,
+          )
+        : 0;
+
+const tiles = (c: Campaign) => [
+    { label: 'Contacts', value: c.contacts_total },
+    { label: 'Waiting', value: c.contacts_pending },
+    { label: 'Excluded', value: c.contacts_excluded },
+    { label: 'Calls', value: c.calls_total },
+    { label: 'Answered', value: c.calls_answered },
+    { label: 'Qualified', value: c.qualified },
+];
+
+const field =
+    'h-10 w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20';
+const chip = (active: boolean) => [
+    'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition',
+    active
+        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+        : 'bg-background text-foreground/70 hover:border-primary/40 hover:text-foreground',
+];
 </script>
 
 <template>
     <Head title="AI Calling Campaigns" />
     <div class="mx-auto max-w-6xl p-4 md:p-6">
-        <div class="mb-4 flex items-center justify-between">
-            <h1 class="flex items-center gap-2 text-2xl font-semibold"><Megaphone class="size-6" /> Campaigns</h1>
-            <Button v-if="agents.length && numbers.length" @click="showForm = !showForm"><Plus class="mr-2 size-4" /> New campaign</Button>
+        <div class="mb-4 flex items-center justify-between gap-3">
+            <h1 class="flex items-center gap-2 text-2xl font-semibold">
+                <Megaphone class="size-6" /> Campaigns
+            </h1>
+            <Button
+                v-if="ready && campaigns.length"
+                :variant="showForm ? 'outline' : 'default'"
+                @click="showForm = !showForm"
+            >
+                <component :is="showForm ? X : Plus" class="size-4" />
+                {{ showForm ? 'Close' : 'New campaign' }}
+            </Button>
         </div>
         <AiCallingTabs />
 
-        <EmptyState v-if="!agents.length || !numbers.length" :icon="Megaphone" :title="!agents.length && !numbers.length ? 'Two quick things first' : 'One more thing first'" :description="!agents.length && !numbers.length ? 'A campaign needs a published voice agent and a phone number. Set them up, then come back here.' : !agents.length ? 'Publish a voice agent, then come back here to create your campaign.' : 'Add a phone number to call from, then come back here to create your campaign.'">
-            <Button as-child><Link href="/ai-calling">Go to setup</Link></Button>
-        </EmptyState>
-
-        <form v-if="showForm && agents.length && numbers.length" class="mb-8 space-y-4 rounded-lg border bg-card p-5" @submit.prevent="form.post('/ai-calling/campaigns', { preserveScroll: true, onSuccess: () => { showForm = false; form.reset('name'); } })">
-            <div class="grid gap-3 md:grid-cols-2">
-                <input v-model="form.name" placeholder="Campaign name" class="h-9 rounded-md border bg-background px-3 text-sm" required />
-                <AppSelect v-model="form.objective" class="h-9 rounded-md border bg-background px-3 text-sm">
-                    <option value="lead_qualification">Lead qualification</option>
-                    <option value="appointment_booking">Appointment booking</option>
-                    <option value="follow_up">Follow-up</option>
-                    <option value="event_registration">Event registration</option>
-                </AppSelect>
-                <AppSelect v-model="form.agent_id" class="h-9 rounded-md border bg-background px-3 text-sm">
-                    <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.name }} · {{ a.business_name }}</option>
-                </AppSelect>
-                <AppSelect v-model="form.phone_number_id" class="h-9 rounded-md border bg-background px-3 text-sm">
-                    <option v-for="n in numbers" :key="n.id" :value="n.id">{{ n.e164 }}{{ n.label ? ' · ' + n.label : '' }}</option>
-                </AppSelect>
-            </div>
-            <div class="grid gap-3 md:grid-cols-4">
-                <label class="text-xs">Calling from<input v-model="form.calling_hours_start" type="time" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-                <label class="text-xs">Calling until<input v-model="form.calling_hours_end" type="time" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-                <label class="text-xs">Max simultaneous calls<input v-model.number="form.max_concurrent" type="number" min="1" max="10" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-                <label class="text-xs">Daily call limit<input v-model.number="form.daily_call_limit" type="number" min="1" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-                <label class="text-xs">Max attempts per contact<input v-model.number="form.max_attempts" type="number" min="1" max="5" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-                <label class="text-xs">Retry after (minutes)<input v-model.number="form.retry_interval_minutes" type="number" min="15" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-                <label class="text-xs">Max call length (seconds)<input v-model.number="form.max_call_seconds" type="number" min="60" max="1500" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-                <label class="text-xs md:col-span-2">Fallback time zone<input v-model="form.timezone" class="mt-1 h-9 w-full rounded-md border bg-background px-3 text-sm" /></label>
-            </div>
-            <div class="flex flex-wrap gap-2">
-                <button
-                    v-for="(d, i) in dayNames"
-                    :key="d"
-                    type="button"
-                    class="rounded-md border px-3 py-1 text-xs"
-                    :class="form.calling_days.includes(i + 1) ? 'border-primary bg-primary/10' : 'text-muted-foreground'"
-                    @click="toggleDay(i + 1)"
+        <HeroPanel
+            v-if="!ready"
+            :title="
+                !agents.length && !numbers.length
+                    ? 'Two quick things first'
+                    : 'One more thing first'
+            "
+            text="Then your first campaign is a minute away."
+        >
+            <ul class="mt-3 flex flex-wrap gap-2 text-sm">
+                <li
+                    v-for="need in [
+                        {
+                            done: agents.length > 0,
+                            label: 'Published voice agent',
+                        },
+                        { done: numbers.length > 0, label: 'Phone number' },
+                    ]"
+                    :key="need.label"
+                    class="flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 ring-1 ring-white/10"
                 >
-                    {{ d }}
+                    <span
+                        class="flex size-4 items-center justify-center rounded-full"
+                        :class="
+                            need.done
+                                ? 'bg-emerald-500'
+                                : 'border border-white/40'
+                        "
+                    >
+                        <Check v-if="need.done" class="size-3" />
+                    </span>
+                    {{ need.label }}
+                </li>
+            </ul>
+            <template #actions>
+                <Button as-child
+                    ><Link href="/ai-calling">Go to setup</Link></Button
+                >
+            </template>
+        </HeroPanel>
+
+        <form
+            v-if="showForm && ready"
+            class="mb-8 space-y-4"
+            @submit.prevent="submit"
+        >
+            <section class="space-y-4 rounded-2xl border bg-card p-5 shadow-sm">
+                <h2 class="text-lg font-semibold">
+                    What is this campaign for?
+                </h2>
+                <input
+                    v-model="form.name"
+                    placeholder="Campaign name"
+                    aria-label="Campaign name"
+                    :class="field"
+                    class="max-w-md"
+                    required
+                />
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        v-for="o in objectives"
+                        :key="o.value"
+                        type="button"
+                        :aria-pressed="form.objective === o.value"
+                        :class="chip(form.objective === o.value)"
+                        @click="form.objective = o.value"
+                    >
+                        <component :is="o.icon" class="size-4" /> {{ o.label }}
+                    </button>
+                </div>
+            </section>
+
+            <section class="rounded-2xl border bg-card p-5 shadow-sm">
+                <h2 id="campaign-caller" class="mb-3 text-lg font-semibold">
+                    Who calls?
+                </h2>
+                <div
+                    role="radiogroup"
+                    aria-labelledby="campaign-caller"
+                    class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                >
+                    <button
+                        v-for="a in agents"
+                        :key="a.id"
+                        type="button"
+                        role="radio"
+                        :aria-checked="form.agent_id === a.id"
+                        class="relative flex items-center gap-3 overflow-hidden rounded-xl border p-3 text-left transition hover:-translate-y-0.5 hover:shadow-md"
+                        :class="
+                            form.agent_id === a.id
+                                ? 'border-primary shadow-md ring-2 ring-primary/30'
+                                : 'hover:border-primary/40'
+                        "
+                        @click="form.agent_id = a.id"
+                    >
+                        <span
+                            class="pointer-events-none absolute inset-0 bg-gradient-to-r to-transparent opacity-60"
+                            :class="voicePersona(a.template).glow"
+                        />
+                        <img
+                            :src="voiceAvatar(a.template)"
+                            alt=""
+                            class="relative size-12 shrink-0 rounded-full object-cover shadow ring-2 ring-card"
+                        />
+                        <span class="relative min-w-0 flex-1">
+                            <span
+                                class="block truncate text-sm font-semibold"
+                                >{{ a.name }}</span
+                            >
+                            <span
+                                class="block truncate text-xs text-muted-foreground"
+                                >{{ a.business_name }}</span
+                            >
+                        </span>
+                        <span
+                            v-if="form.agent_id === a.id"
+                            class="relative flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground"
+                            ><Check class="size-4"
+                        /></span>
+                    </button>
+                </div>
+                <div class="mt-4 max-w-md">
+                    <div class="mb-1.5 text-sm font-medium">Calls from</div>
+                    <AppSelect
+                        v-model="form.phone_number_id"
+                        aria-label="Calls from"
+                        class="h-10 w-full rounded-lg border bg-background px-3 text-sm"
+                    >
+                        <option v-for="n in numbers" :key="n.id" :value="n.id">
+                            {{ n.e164 }}{{ n.label ? ' · ' + n.label : '' }}
+                        </option>
+                    </AppSelect>
+                </div>
+            </section>
+
+            <section class="space-y-4 rounded-2xl border bg-card p-5 shadow-sm">
+                <h2 class="text-lg font-semibold">When can it call?</h2>
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        v-for="(d, i) in dayNames"
+                        :key="d"
+                        type="button"
+                        :aria-pressed="form.calling_days.includes(i + 1)"
+                        :class="chip(form.calling_days.includes(i + 1))"
+                        @click="toggleDay(i + 1)"
+                    >
+                        {{ d }}
+                    </button>
+                </div>
+                <div class="grid max-w-md grid-cols-2 gap-3">
+                    <label class="text-sm font-medium"
+                        >From<input
+                            v-model="form.calling_hours_start"
+                            type="time"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                    <label class="text-sm font-medium"
+                        >Until<input
+                            v-model="form.calling_hours_end"
+                            type="time"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                </div>
+                <p
+                    class="flex items-center gap-2 text-xs text-muted-foreground"
+                >
+                    <Clock class="size-4 shrink-0" /> Each contact’s own time
+                    zone is used when known.
+                </p>
+            </section>
+
+            <div class="overflow-hidden rounded-2xl border bg-card shadow-sm">
+                <button
+                    type="button"
+                    class="flex w-full items-center gap-3 p-4 text-left hover:bg-muted/50"
+                    :aria-expanded="moreOpen"
+                    @click="moreOpen = !moreOpen"
+                >
+                    <span
+                        class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+                        ><SlidersHorizontal class="size-4"
+                    /></span>
+                    <span class="min-w-0 flex-1">
+                        <span class="block text-sm font-semibold"
+                            >Limits and retries</span
+                        >
+                        <span class="block text-xs text-muted-foreground"
+                            >Up to {{ form.daily_call_limit }} calls a day ·
+                            {{ form.max_attempts }}
+                            {{ form.max_attempts === 1 ? 'try' : 'tries' }} per
+                            contact</span
+                        >
+                    </span>
+                    <ChevronDown
+                        class="size-4 shrink-0 transition-transform"
+                        :class="{ 'rotate-180': moreOpen }"
+                    />
                 </button>
+                <div
+                    v-show="moreOpen"
+                    class="grid gap-3 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-3"
+                >
+                    <label class="text-sm font-medium"
+                        >Calls at the same time<input
+                            v-model.number="form.max_concurrent"
+                            type="number"
+                            min="1"
+                            max="10"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                    <label class="text-sm font-medium"
+                        >Calls per day<input
+                            v-model.number="form.daily_call_limit"
+                            type="number"
+                            min="1"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                    <label class="text-sm font-medium"
+                        >Tries per contact<input
+                            v-model.number="form.max_attempts"
+                            type="number"
+                            min="1"
+                            max="5"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                    <label class="text-sm font-medium"
+                        >Retry after (minutes)<input
+                            v-model.number="form.retry_interval_minutes"
+                            type="number"
+                            min="15"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                    <label class="text-sm font-medium"
+                        >Longest call (seconds)<input
+                            v-model.number="form.max_call_seconds"
+                            type="number"
+                            min="60"
+                            max="1500"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                    <label class="text-sm font-medium"
+                        >Time zone if unknown<input
+                            v-model="form.timezone"
+                            :class="field"
+                            class="mt-1.5 font-normal"
+                    /></label>
+                </div>
             </div>
-            <p class="text-xs text-muted-foreground">Calls follow each contact's own time zone when known, so nobody is called outside these hours.</p>
-            <div v-if="Object.keys(form.errors).length" class="text-sm text-destructive">{{ Object.values(form.errors)[0] }}</div>
-            <Button type="submit" :disabled="form.processing">Create campaign</Button>
+
+            <div
+                v-if="Object.keys(form.errors).length"
+                role="alert"
+                class="text-sm text-destructive"
+            >
+                {{ Object.values(form.errors)[0] }}
+            </div>
+            <div class="flex justify-end">
+                <Button type="submit" size="lg" :disabled="form.processing"
+                    ><Megaphone class="size-4" />
+                    {{
+                        form.processing ? 'Creating…' : 'Create campaign'
+                    }}</Button
+                >
+            </div>
         </form>
 
-        <EmptyState v-if="!campaigns.length && !showForm && agents.length && numbers.length" :icon="Megaphone" title="Launch your first campaign" description="Choose an agent, add contacts who agreed to be called and start. Calls only happen inside your allowed hours.">
-            <Button @click="showForm = true"><Plus class="mr-2 size-4" /> New campaign</Button>
-        </EmptyState>
+        <HeroPanel
+            v-if="!campaigns.length && !showForm && ready"
+            title="Launch your first campaign"
+            text="Pick a caller, add people who agreed to be called, and start."
+        >
+            <template #actions>
+                <Button @click="showForm = true"
+                    ><Plus class="size-4" /> New campaign</Button
+                >
+            </template>
+        </HeroPanel>
 
-        <div class="space-y-3">
-            <div v-for="c in campaigns" :key="c.id" class="rounded-lg border bg-card p-4">
-                <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <div class="flex items-center gap-2">
-                            <span class="font-medium">{{ c.name }}</span>
-                            <span class="rounded-full px-2 py-0.5 text-xs" :class="pill[c.status] ?? pill.draft">{{ c.status }}</span>
+        <section v-if="campaigns.length">
+            <h2 class="mb-3 text-lg font-semibold">Your campaigns</h2>
+            <div class="space-y-4">
+                <article
+                    v-for="c in campaigns"
+                    :key="c.id"
+                    class="relative overflow-hidden rounded-2xl border bg-card p-5 shadow-sm transition hover:shadow-md"
+                >
+                    <div
+                        class="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b to-transparent opacity-60"
+                        :class="voicePersona(c.agent?.template).glow"
+                    />
+                    <div class="relative flex flex-wrap items-center gap-3">
+                        <img
+                            :src="voiceAvatar(c.agent?.template)"
+                            alt=""
+                            class="size-14 shrink-0 rounded-full object-cover shadow ring-4 ring-card"
+                        />
+                        <div class="min-w-40 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-base font-semibold">{{
+                                    c.name
+                                }}</span>
+                                <StatusPill
+                                    :tone="statusTone(c.status)"
+                                    :pulse="c.status === 'running'"
+                                    class="capitalize"
+                                    >{{ c.status }}</StatusPill
+                                >
+                            </div>
+                            <div class="text-xs text-muted-foreground">
+                                {{ c.agent?.name }} ·
+                                {{ objectiveLabel(c.objective) }} ·
+                                {{ c.calling_hours_start }}–{{
+                                    c.calling_hours_end
+                                }}
+                            </div>
                         </div>
-                        <div class="text-xs text-muted-foreground">
-                            Agent {{ c.agent?.name }} · {{ c.calling_hours_start }}–{{ c.calling_hours_end }} · {{ c.objective.replace('_', ' ') }}
+                        <div class="flex flex-wrap gap-2">
+                            <Button
+                                v-if="c.status === 'draft'"
+                                size="sm"
+                                @click="act(c, 'start')"
+                                ><Play class="size-4" /> Start</Button
+                            >
+                            <Button
+                                v-if="c.status === 'paused'"
+                                size="sm"
+                                @click="act(c, 'resume')"
+                                ><Play class="size-4" /> Resume</Button
+                            >
+                            <Button
+                                v-if="c.status === 'running'"
+                                size="sm"
+                                variant="outline"
+                                @click="act(c, 'pause')"
+                                ><Pause class="size-4" /> Pause</Button
+                            >
+                            <Button
+                                size="sm"
+                                :variant="
+                                    c.contacts_total ? 'outline' : 'default'
+                                "
+                                :aria-expanded="importing === c.id"
+                                @click="
+                                    importing = importing === c.id ? null : c.id
+                                "
+                            >
+                                <Upload class="size-4" /> Add contacts
+                            </Button>
+                            <Button
+                                v-if="
+                                    ['running', 'paused', 'draft'].includes(
+                                        c.status,
+                                    )
+                                "
+                                size="sm"
+                                variant="ghost"
+                                class="text-destructive"
+                                @click="act(c, 'stop')"
+                                ><Square class="size-4" /> Stop</Button
+                            >
                         </div>
                     </div>
-                    <div class="flex gap-2">
-                        <Button v-if="c.status === 'draft'" size="sm" @click="act(c, 'start')"><Play class="mr-1 size-4" /> Start</Button>
-                        <Button v-if="c.status === 'paused'" size="sm" @click="act(c, 'resume')"><Play class="mr-1 size-4" /> Resume</Button>
-                        <Button v-if="c.status === 'running'" size="sm" variant="outline" @click="act(c, 'pause')"><Pause class="mr-1 size-4" /> Pause</Button>
-                        <Button v-if="['running', 'paused', 'draft'].includes(c.status)" size="sm" variant="outline" @click="act(c, 'stop')"><Square class="mr-1 size-4" /> Stop</Button>
-                        <Button size="sm" variant="outline" @click="importing = importing === c.id ? null : c.id"><Upload class="mr-1 size-4" /> Contacts</Button>
-                    </div>
-                </div>
-                <div class="mt-3 grid grid-cols-3 gap-2 text-center text-xs md:grid-cols-6">
-                    <div><div class="text-lg font-semibold">{{ c.contacts_total }}</div>contacts</div>
-                    <div><div class="text-lg font-semibold">{{ c.contacts_pending }}</div>waiting</div>
-                    <div><div class="text-lg font-semibold">{{ c.contacts_excluded }}</div>excluded</div>
-                    <div><div class="text-lg font-semibold">{{ c.calls_total }}</div>calls</div>
-                    <div><div class="text-lg font-semibold">{{ c.calls_answered }}</div>answered</div>
-                    <div><div class="text-lg font-semibold">{{ c.qualified }}</div>qualified</div>
-                </div>
 
-                <div v-if="importing === c.id" class="mt-4 space-y-2 border-t pt-4">
-                    <p class="text-xs text-muted-foreground">
-                        Phones need a country code (+44...). Only contacts with <code>consent_status</code> of opted_in or callback_requested
-                        <strong>and</strong> a <code>consent_evidence</code> note will ever be called. Everyone else is stored but blocked.
-                    </p>
-                    <input type="file" accept=".csv,text/csv" class="text-xs" @change="readFile" />
-                    <textarea v-model="csv" rows="6" class="w-full rounded-md border bg-background p-2 font-mono text-xs" />
-                    <Button size="sm" @click="importCsv(c)">Import contacts</Button>
-                </div>
+                    <div class="relative mt-4">
+                        <div
+                            class="mb-1 flex justify-between text-xs text-muted-foreground"
+                        >
+                            <span>Progress</span>
+                            <span>{{ progress(c) }}%</span>
+                        </div>
+                        <div
+                            class="h-2 overflow-hidden rounded-full bg-muted"
+                            role="progressbar"
+                            :aria-valuenow="progress(c)"
+                            aria-valuemin="0"
+                            aria-valuemax="100"
+                        >
+                            <div
+                                class="h-full rounded-full bg-gradient-to-r from-blue-500 to-violet-500 transition-all duration-500"
+                                :style="{ width: `${progress(c)}%` }"
+                            />
+                        </div>
+                    </div>
+
+                    <div
+                        class="relative mt-4 grid grid-cols-3 gap-2 text-center md:grid-cols-6"
+                    >
+                        <div
+                            v-for="t in tiles(c)"
+                            :key="t.label"
+                            class="rounded-xl bg-muted/60 p-2"
+                        >
+                            <div class="text-lg font-semibold">
+                                {{ t.value }}
+                            </div>
+                            <div class="text-xs text-muted-foreground">
+                                {{ t.label }}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="importing === c.id"
+                        class="relative mt-4 space-y-3 border-t pt-4"
+                    >
+                        <p class="text-sm text-muted-foreground">
+                            Only people marked
+                            <code class="rounded bg-muted px-1">opted_in</code>
+                            or
+                            <code class="rounded bg-muted px-1"
+                                >callback_requested</code
+                            >
+                            <strong>with</strong> a consent note are called.
+                            Phone numbers need a country code.
+                        </p>
+                        <label
+                            class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition focus-within:border-primary hover:border-primary hover:bg-primary/5"
+                        >
+                            <FileUp class="size-6 text-primary" />
+                            <span class="text-sm font-medium">{{
+                                fileName || 'Choose a CSV file'
+                            }}</span>
+                            <input
+                                type="file"
+                                accept=".csv,text/csv"
+                                class="sr-only"
+                                @change="readFile"
+                            />
+                        </label>
+                        <textarea
+                            v-model="csv"
+                            rows="5"
+                            aria-label="Contacts as CSV"
+                            class="w-full rounded-lg border bg-background p-3 font-mono text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                        />
+                        <Button
+                            size="sm"
+                            :disabled="csv.trim() === csvHeader.trim()"
+                            @click="importCsv(c)"
+                            >Import contacts</Button
+                        >
+                    </div>
+                </article>
             </div>
-        </div>
+        </section>
     </div>
 </template>

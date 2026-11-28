@@ -115,22 +115,29 @@ class AiCallingWebController extends Controller
     public function agents(VoiceProviderInterface $provider): Response
     {
         $orgId = $this->orgId();
-        $voices = [];
+        $voices = ['choices' => [], 'default_sample' => null];
         if ($provider->configured()) {
             try {
-                // The provider list repeats names across engines; show each voice once.
-                $voices = cache()->remember('ai_calling.voice_choices', 3600, fn () => collect($provider->listVoices())
-                    ->unique(fn (array $v) => mb_strtolower($v['name'].'|'.$v['gender'].'|'.$v['accent']))
-                    ->take(60)->values()->all());
+                $voices = cache()->remember('ai_calling.voices', 3600, function () use ($provider) {
+                    $all = collect($provider->listVoices());
+
+                    return [
+                        // The provider list repeats names across engines; show each voice once.
+                        'choices' => $all->unique(fn (array $v) => mb_strtolower($v['name'].'|'.$v['gender'].'|'.$v['accent']))
+                            ->take(60)->values()->all(),
+                        'default_sample' => data_get($all->firstWhere('id', config('ai_calling.retell.default_voice_id')), 'preview'),
+                    ];
+                });
             } catch (Throwable) {
-                $voices = [];
+                // The page still works: agents get the default voice.
             }
         }
 
         return Inertia::render('crm/AiCalling/Agents', [
             'agents' => VoiceAgent::query()->where('organization_id', $orgId)->latest()->get(),
             'templates' => VoiceAgentTemplates::all(),
-            'voices' => $voices,
+            'voices' => $voices['choices'],
+            'default_voice_sample' => $voices['default_sample'],
         ]);
     }
 
@@ -220,7 +227,7 @@ class AiCallingWebController extends Controller
 
         $campaigns = VoiceCampaign::query()
             ->where('organization_id', $orgId)
-            ->with('agent:id,name')
+            ->with('agent:id,name,template')
             ->withCount([
                 'campaignContacts as contacts_total',
                 'campaignContacts as contacts_pending' => fn ($q) => $q->where('status', 'pending'),
@@ -234,7 +241,7 @@ class AiCallingWebController extends Controller
 
         return Inertia::render('crm/AiCalling/Campaigns', [
             'campaigns' => $campaigns,
-            'agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', 'published')->get(['id', 'name', 'business_name']),
+            'agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', 'published')->get(['id', 'name', 'business_name', 'template']),
             'numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->where('status', 'active')->get(['id', 'e164', 'label']),
             'defaults' => config('ai_calling.defaults'),
             'timezone' => $this->user()->timezone ?: 'UTC',
@@ -349,7 +356,7 @@ class AiCallingWebController extends Controller
         $sessions = VoiceCallSession::query()
             ->where('organization_id', $orgId)
             ->when($outcome, fn ($q) => $q->where('outcome', $outcome))
-            ->with(['contact:id,name,company', 'agent:id,name', 'campaign:id,name'])
+            ->with(['contact:id,name,company', 'agent:id,name,template', 'campaign:id,name'])
             ->latest()
             ->paginate(25)
             ->withQueryString()
@@ -358,6 +365,7 @@ class AiCallingWebController extends Controller
                 'contact' => $s->contact?->name ?: $s->to_number,
                 'company' => $s->contact?->company,
                 'agent' => $s->agent?->name,
+                'agent_template' => $s->agent?->template,
                 'agent_version' => $s->agent_version,
                 'campaign' => $s->campaign?->name,
                 'status' => $s->status,
