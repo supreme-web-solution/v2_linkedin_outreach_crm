@@ -30,6 +30,9 @@ interface VoiceProviderInterface
      */
     public function startCall(string $agentId, string $from, string $to, string $idempotencyKey, array $variables = [], array $metadata = [], ?int $maxCallSeconds = null): array;
 
+    /** Hang up a call that is ringing or being spoken. Throws when it could not be ended. */
+    public function stopCall(string $callId): void;
+
     public function verifyWebhook(array $headers, string $rawBody): bool;
 
     /**

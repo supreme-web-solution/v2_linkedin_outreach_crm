@@ -547,8 +547,7 @@ class AiCallingWebController extends Controller
     /** Where a test call has got to; asks for the result if it has not arrived yet. */
     public function testCallStatus(int $id, VoiceCallSync $sync): JsonResponse
     {
-        $session = VoiceCallSession::query()->where('organization_id', $this->orgId())->findOrFail($id);
-        abort_unless($session->isTest(), 404);
+        $session = $this->testSession($id);
 
         $waiting = in_array($session->status, VoiceCallSession::ACTIVE_STATUSES, true)
             || ($session->status === 'ended' && $session->analysis === null);
@@ -560,18 +559,48 @@ class AiCallingWebController extends Controller
         return response()->json($this->testCallState($session));
     }
 
+    /** The test call still going, so the window can show it again and end it. */
+    public function activeTestCall(VoiceTestCall $calls): JsonResponse
+    {
+        $session = $calls->active($this->orgId());
+
+        return response()->json(['call' => $session ? $this->testCallState($session) : null]);
+    }
+
+    public function endTestCall(int $id, VoiceTestCall $calls): JsonResponse
+    {
+        try {
+            $session = $calls->end($this->testSession($id));
+        } catch (VoiceTestCallException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($this->testCallState($session));
+    }
+
+    private function testSession(int $id): VoiceCallSession
+    {
+        $session = VoiceCallSession::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        abort_unless($session->isTest(), 404);
+
+        return $session;
+    }
+
     /** @return array<string, mixed> */
     private function testCallState(VoiceCallSession $session): array
     {
         return [
             'id' => $session->id,
+            'agent_id' => $session->agent_id,
+            'to' => $session->to_number,
             'status' => $session->status,
             'outcome' => $session->outcome,
             'duration_seconds' => $session->duration_seconds,
             'summary' => $session->summary,
             'transcript' => $session->transcript,
-            // The summary is written a little after the call ends.
-            'complete' => in_array($session->status, ['failed', 'skipped'], true) || ($session->status === 'ended' && $session->analysis !== null),
+            // The summary is written a little after the call ends. A call nobody spoke on has none to wait for.
+            'complete' => in_array($session->status, ['failed', 'skipped'], true)
+                || ($session->status === 'ended' && ($session->analysis !== null || ($session->duration_seconds !== null && (int) $session->duration_seconds === 0))),
         ];
     }
 

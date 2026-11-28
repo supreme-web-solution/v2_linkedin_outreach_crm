@@ -11,10 +11,12 @@ import {
 } from '@/components/ui/dialog';
 import { jsonRequest } from '@/lib/jsonRequest';
 import { voiceAvatar } from '@/lib/voiceAgents';
-import { History, PhoneCall, RotateCcw } from '@lucide/vue';
+import { History, PhoneCall, PhoneOff, RotateCcw } from '@lucide/vue';
 
 interface TestCall {
     id: number;
+    agent_id: number | null;
+    to: string;
     status: string;
     outcome: string | null;
     duration_seconds: number | null;
@@ -40,6 +42,7 @@ const yourName = ref('');
 const confirmed = ref(false);
 const error = ref('');
 const placing = ref(false);
+const ending = ref(false);
 const call = ref<TestCall | null>(null);
 const calledNumber = ref('');
 
@@ -53,23 +56,33 @@ const ready = computed(
 let timer: ReturnType<typeof setTimeout> | undefined;
 let polls = 0;
 
+let round = 0;
+
 function stopPolling() {
     clearTimeout(timer);
     timer = undefined;
+    // An answer already on its way is out of date now.
+    round++;
 }
 
 function poll(id: number) {
     stopPolling();
+    const asked = round;
     timer = setTimeout(async () => {
         const res = await jsonRequest<TestCall>(`/ai-calling/test-calls/${id}`);
 
         // The window moved on while we were asking.
-        if (!open.value || call.value?.id !== id) {
+        if (asked !== round || !open.value || call.value?.id !== id) {
             return;
         }
 
         if (res.ok) {
             call.value = res.data;
+
+            // It is over, so a failed hang-up no longer matters.
+            if (!live.value) {
+                error.value = '';
+            }
         }
 
         // About eight minutes: longer than a test call can run.
@@ -77,6 +90,61 @@ function poll(id: number) {
             poll(id);
         }
     }, 4000);
+}
+
+/** Put a call on screen and keep asking about it until there is nothing more to hear. */
+function follow(next: TestCall) {
+    stopPolling();
+    call.value = next;
+    polls = 0;
+
+    if (!next.complete) {
+        poll(next.id);
+    }
+}
+
+/** A call still going (the window was closed on it) comes back, so it can be ended. */
+async function resume() {
+    const res = await jsonRequest<{ call: TestCall | null }>(
+        '/ai-calling/test-calls/active',
+    );
+    const active = res.ok ? res.data.call : null;
+
+    if (!active || !open.value || call.value) {
+        return;
+    }
+
+    agent.value = active.agent_id ?? agent.value;
+    calledNumber.value = active.to;
+    error.value = '';
+    follow(active);
+}
+
+async function end() {
+    const id = call.value?.id;
+
+    if (!id || ending.value) {
+        return;
+    }
+
+    error.value = '';
+    ending.value = true;
+    const res = await jsonRequest<TestCall>(
+        `/ai-calling/test-calls/${id}/end`,
+        {},
+    );
+    ending.value = false;
+
+    // The window moved on while we were asking.
+    if (call.value?.id !== id) {
+        return;
+    }
+
+    if (res.ok) {
+        follow(res.data);
+    } else {
+        error.value = res.message;
+    }
 }
 
 watch(open, (isOpen) => {
@@ -96,7 +164,9 @@ watch(open, (isOpen) => {
         '';
     confirmed.value = false;
     error.value = '';
+    ending.value = false;
     call.value = null;
+    resume();
 
     try {
         to.value = localStorage.getItem(REMEMBERED) ?? '';
@@ -125,6 +195,8 @@ async function place() {
 
     if (!res.ok) {
         error.value = res.message;
+        // Refused because a call is already going: show that one.
+        await resume();
 
         return;
     }
@@ -136,16 +208,12 @@ async function place() {
     }
 
     calledNumber.value = to.value;
-    call.value = res.data;
-    polls = 0;
-
-    if (!res.data.complete) {
-        poll(res.data.id);
-    }
+    follow(res.data);
 }
 
 function again() {
     stopPolling();
+    error.value = '';
     call.value = null;
 }
 
@@ -357,11 +425,25 @@ const field =
                         {{ call.transcript }}
                     </p>
                 </details>
+                <p v-if="error" role="alert" class="text-sm text-destructive">
+                    {{ error }}
+                </p>
+                <Button
+                    v-if="live"
+                    variant="destructive"
+                    size="lg"
+                    class="w-full"
+                    :disabled="ending"
+                    @click="end"
+                >
+                    <PhoneOff class="size-4" />
+                    {{ ending ? 'Ending…' : 'End call' }}
+                </Button>
                 <div class="flex flex-wrap justify-end gap-2">
                     <Button v-if="!live" variant="outline" @click="again">
                         <RotateCcw class="size-4" /> Call again
                     </Button>
-                    <Button as-child>
+                    <Button as-child :variant="live ? 'ghost' : 'default'">
                         <Link href="/ai-calling/history"
                             ><History class="size-4" /> Call history</Link
                         >

@@ -335,7 +335,7 @@ class AiCallingPeopleTest extends TestCase
         (new VoiceCredits)->grant($this->org->id, 100);
 
         $this->placeTestCall()->assertOk();
-        $this->placeTestCall()->assertStatus(422)->assertJson(['message' => 'A test call is still in progress. Wait for it to finish.']);
+        $this->placeTestCall()->assertStatus(422)->assertJson(['message' => 'A test call is still in progress. End it or wait for it to finish.']);
 
         for ($i = 0; $i < 4; $i++) {
             VoiceCallSession::query()->update(['status' => 'ended']);
@@ -343,6 +343,82 @@ class AiCallingPeopleTest extends TestCase
         }
         VoiceCallSession::query()->update(['status' => 'ended']);
         $this->placeTestCall()->assertStatus(422)->assertJson(['message' => 'You have made 5 test calls in the last hour. Please try again later.']);
+    }
+
+    /** The call service as it behaves around a hang-up: the call is "ongoing" until stopped. */
+    private function fakeHangUp(int $stopStatus = 204, string $afterStop = 'ongoing'): void
+    {
+        $stopped = false;
+        Http::fake([
+            'zernio.example.test/*' => Http::response(['perMinuteUsd' => 0.02]),
+            'api.retellai.com/v2/create-phone-call' => Http::sequence()->push(['call_id' => 'call_1'])->push(['call_id' => 'call_2']),
+            'api.retellai.com/v2/stop-call/*' => function () use (&$stopped, $stopStatus) {
+                $stopped = true;
+
+                return Http::response('', $stopStatus);
+            },
+            'api.retellai.com/v2/get-call/*' => function () use (&$stopped, $afterStop) {
+                $status = $stopped ? $afterStop : 'ongoing';
+
+                return Http::response(['call_id' => 'call_1', 'call_status' => $status] + ($status === 'ongoing' ? [] : ['duration_ms' => 0, 'disconnection_reason' => 'manual_stopped']));
+            },
+        ]);
+    }
+
+    public function test_a_test_call_can_be_ended_and_the_line_is_free_at_once(): void
+    {
+        $this->fakeHangUp();
+        (new VoiceCredits)->grant($this->org->id, 100);
+        $id = $this->placeTestCall()->json('id');
+
+        $this->actingAs($this->user)->getJson('/ai-calling/test-calls/active')->assertOk()
+            ->assertJson(['call' => ['id' => $id, 'to' => '+447700900999', 'status' => 'ongoing']]);
+
+        // The result is not in yet, so the window keeps asking for it.
+        $this->actingAs($this->user)->postJson("/ai-calling/test-calls/{$id}/end")->assertOk()
+            ->assertJson(['status' => 'ended', 'complete' => false]);
+
+        Http::assertSent(fn ($r) => $r->method() === 'POST' && str_ends_with($r->url(), '/v2/stop-call/call_1') && $r->body() === '');
+        $this->actingAs($this->user)->getJson('/ai-calling/test-calls/active')->assertOk()->assertJson(['call' => null]);
+        $this->assertDatabaseHas('voice_audit_logs', ['action' => 'test_call_ended']);
+        $this->placeTestCall()->assertOk();
+    }
+
+    public function test_ending_a_call_nobody_answered_finishes_it(): void
+    {
+        $this->fakeHangUp(afterStop: 'not_connected');
+        (new VoiceCredits)->grant($this->org->id, 100);
+        $id = $this->placeTestCall()->json('id');
+
+        $this->actingAs($this->user)->postJson("/ai-calling/test-calls/{$id}/end")->assertOk()
+            ->assertJson(['status' => 'ended', 'outcome' => 'no_answer', 'complete' => true]);
+        $this->assertSame(100.0, (new VoiceCredits)->balance($this->org->id));
+    }
+
+    public function test_a_hang_up_that_fails_is_explained_and_the_call_stays_open(): void
+    {
+        $this->fakeHangUp(stopStatus: 500);
+        (new VoiceCredits)->grant($this->org->id, 100);
+        $id = $this->placeTestCall()->json('id');
+
+        $this->actingAs($this->user)->postJson("/ai-calling/test-calls/{$id}/end")->assertStatus(422)
+            ->assertJson(['message' => 'We could not end the call from here. Please hang up on your phone.']);
+        $this->assertSame('ongoing', VoiceCallSession::query()->findOrFail($id)->status);
+
+        [$stranger] = $this->member('Stranger');
+        $this->actingAs($stranger)->postJson("/ai-calling/test-calls/{$id}/end")->assertNotFound();
+        $this->actingAs($stranger)->getJson('/ai-calling/test-calls/active')->assertOk()->assertJson(['call' => null]);
+    }
+
+    public function test_a_call_that_ended_by_itself_does_not_block_the_next_one(): void
+    {
+        $this->fakeCarrier();
+        (new VoiceCredits)->grant($this->org->id, 100);
+        $this->placeTestCall()->assertOk();
+        // Nothing was pushed to us, but asking shows it is over.
+        Http::fake(['api.retellai.com/v2/get-call/call_1' => Http::response(['call_id' => 'call_1', 'call_status' => 'ended', 'duration_ms' => 30000])]);
+
+        $this->placeTestCall()->assertOk();
     }
 
     public function test_a_blocked_country_is_logged_and_explained(): void

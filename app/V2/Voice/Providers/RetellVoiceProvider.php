@@ -184,6 +184,12 @@ class RetellVoiceProvider implements VoiceProviderInterface
         return ['call_id' => (string) ($res['call_id'] ?? '')];
     }
 
+    public function stopCall(string $callId): void
+    {
+        // send() rather than post(): this endpoint takes no body.
+        $this->check($this->http()->timeout(15)->send('POST', '/v2/stop-call/'.$callId), 'stop call');
+    }
+
     public function verifyWebhook(array $headers, string $rawBody): bool
     {
         $headers = array_change_key_case($headers, CASE_LOWER);

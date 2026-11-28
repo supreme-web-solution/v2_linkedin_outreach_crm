@@ -213,7 +213,9 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
         Route::get('lead-lists', [$c, 'leadLists'])->name('lead-lists');
         Route::get('lead-lists/people', [$c, 'leadListPeople'])->name('lead-lists.people');
         Route::post('test-calls', [$c, 'testCall'])->middleware('throttle:10,1')->name('test-calls.store');
+        Route::get('test-calls/active', [$c, 'activeTestCall'])->name('test-calls.active');
         Route::get('test-calls/{id}', [$c, 'testCallStatus'])->whereNumber('id')->name('test-calls.show');
+        Route::post('test-calls/{id}/end', [$c, 'endTestCall'])->whereNumber('id')->name('test-calls.end');
         Route::get('credits', [$c, 'credits'])->name('credits');
         Route::get('history', [$c, 'history'])->name('history');
         Route::get('appointments', [$c, 'appointments'])->name('appointments');

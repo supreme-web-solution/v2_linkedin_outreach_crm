@@ -9,6 +9,7 @@ use App\Models\VoiceContact;
 use App\Models\VoicePhoneNumber;
 use App\Models\VoiceSetting;
 use App\Models\VoiceSuppression;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Throwable;
@@ -29,6 +30,7 @@ class VoiceTestCall
         private readonly ZernioVoiceClient $carrier,
         private readonly VoiceCredits $credits,
         private readonly VoiceAudit $audit,
+        private readonly VoiceCallSync $sync,
     ) {}
 
     /** @throws VoiceTestCallException */
@@ -37,7 +39,7 @@ class VoiceTestCall
         $org = (int) $agent->organization_id;
 
         // One at a time per workspace, so a double click cannot ring twice.
-        $lock = Cache::lock("ai_calling.test_call.{$org}", 30);
+        $lock = Cache::lock("ai_calling.test_call.{$org}", 90);
         if (! $lock->get()) {
             throw new VoiceTestCallException('A test call is already being placed.');
         }
@@ -63,6 +65,81 @@ class VoiceTestCall
         } finally {
             $lock->release();
         }
+    }
+
+    /** The test call still ringing or being spoken, if there is one, after asking for its latest state. */
+    public function active(int $org): ?VoiceCallSession
+    {
+        $session = $this->tests($org)
+            ->whereIn('status', VoiceCallSession::ACTIVE_STATUSES)
+            ->where('created_at', '>', now()->subSeconds(self::MAX_SECONDS + 60))
+            ->latest('id')
+            ->first();
+
+        return $session && $this->stillGoing($this->refresh($session)) ? $session : null;
+    }
+
+    /**
+     * Hang up a test call from the app. The line is free at once; length, cost and summary
+     * are filled in when they arrive.
+     *
+     * @throws VoiceTestCallException
+     */
+    public function end(VoiceCallSession $session): VoiceCallSession
+    {
+        if (! $this->stillGoing($session)) {
+            return $session;
+        }
+
+        if (! $session->provider_call_id) {
+            if ($session->created_at?->gt(now()->subMinute())) {
+                throw new VoiceTestCallException('The call is still being placed. Try again in a moment.');
+            }
+            $session->forceFill(['status' => 'failed', 'outcome' => 'failed', 'error' => 'never_dispatched', 'ended_at' => now()])->save();
+
+            return $session;
+        }
+
+        try {
+            $this->provider->stopCall($session->provider_call_id);
+        } catch (Throwable $e) {
+            // It may have ended by itself a moment ago.
+            if (! $this->stillGoing($this->refresh($session))) {
+                return $session;
+            }
+            report($e);
+            $this->audit->forSession($session, 'call_end_failed', 'Could not end the test call to '.$session->to_number, ['error' => mb_substr($e->getMessage(), 0, 500)], 'error');
+
+            throw new VoiceTestCallException('We could not end the call from here. Please hang up on your phone.');
+        }
+
+        if ($this->stillGoing($this->refresh($session))) {
+            $session->forceFill(['status' => 'ended', 'ended_at' => now()])->save();
+        }
+        $this->audit->forSession($session, 'test_call_ended', 'Test call to '.$session->to_number.' ended from the app');
+
+        return $session;
+    }
+
+    private function tests(int $org): Builder
+    {
+        return VoiceCallSession::query()->where('organization_id', $org)->where('idempotency_key', 'like', VoiceCallSession::TEST_KEY_PREFIX.'%');
+    }
+
+    /** Ask for the result, in case it has not been pushed to us. */
+    private function refresh(VoiceCallSession $session): VoiceCallSession
+    {
+        if ($session->provider_call_id) {
+            $this->sync->sync($session);
+            $session->refresh();
+        }
+
+        return $session;
+    }
+
+    private function stillGoing(VoiceCallSession $session): bool
+    {
+        return in_array($session->status, VoiceCallSession::ACTIVE_STATUSES, true);
     }
 
     private function guard(int $org, VoiceAgent $agent, VoicePhoneNumber $number, string $to): void
@@ -101,11 +178,10 @@ class VoiceTestCall
             $refuse('You are out of calling credits.');
         }
 
-        $tests = VoiceCallSession::query()->where('organization_id', $org)->where('idempotency_key', 'like', VoiceCallSession::TEST_KEY_PREFIX.'%');
-        if ((clone $tests)->whereIn('status', VoiceCallSession::ACTIVE_STATUSES)->where('created_at', '>', now()->subSeconds(self::MAX_SECONDS + 60))->exists()) {
-            $refuse('A test call is still in progress. Wait for it to finish.');
+        if ($this->active($org)) {
+            $refuse('A test call is still in progress. End it or wait for it to finish.');
         }
-        if ((clone $tests)->whereNotNull('provider_call_id')->where('created_at', '>', now()->subHour())->count() >= self::MAX_PER_HOUR) {
+        if ($this->tests($org)->whereNotNull('provider_call_id')->where('created_at', '>', now()->subHour())->count() >= self::MAX_PER_HOUR) {
             $refuse('You have made '.self::MAX_PER_HOUR.' test calls in the last hour. Please try again later.');
         }
 
