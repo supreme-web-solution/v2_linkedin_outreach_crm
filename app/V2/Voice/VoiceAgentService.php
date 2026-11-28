@@ -43,10 +43,7 @@ class VoiceAgentService
                 'agent_id' => $agent->id,
                 'version' => $version,
                 'prompt' => $prompt,
-                'snapshot' => $agent->only([
-                    'name', 'business_name', 'template', 'objective', 'voice_id', 'language', 'personality',
-                    'speaking_speed', 'opening_line', 'knowledge', 'qualification_questions', 'restrictions', 'transfer_number',
-                ]),
+                'snapshot' => $agent->only(VoiceAgent::PUBLISHED_FIELDS),
             ]);
 
             $agent->forceFill([

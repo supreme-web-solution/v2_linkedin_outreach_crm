@@ -21,9 +21,7 @@ class VoiceBookingService
 
     private function owner(VoiceCallSession $session): ?User
     {
-        $userId = $session->campaign?->user_id;
-
-        return $userId ? User::query()->find($userId) : null;
+        return User::query()->find($session->ownerId());
     }
 
     /** @return array{available: bool, slots: list<array{start: string, label: string}>, message: string} */

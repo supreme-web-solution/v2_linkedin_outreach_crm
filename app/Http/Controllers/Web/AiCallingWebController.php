@@ -9,7 +9,6 @@ use App\Models\VoiceAppointment;
 use App\Models\VoiceAuditLog;
 use App\Models\VoiceCallSession;
 use App\Models\VoiceCampaign;
-use App\Models\VoiceCampaignContact;
 use App\Models\VoicePhoneNumber;
 use App\Models\VoiceSetting;
 use App\Models\VoiceUsageLedger;
@@ -22,15 +21,24 @@ use App\V2\Voice\VoiceCallSync;
 use App\V2\Voice\VoiceCampaignService;
 use App\V2\Voice\VoiceContactImporter;
 use App\V2\Voice\VoiceCredits;
+use App\V2\Voice\VoiceLeadSource;
 use App\V2\Voice\VoiceNumberService;
 use App\V2\Voice\VoiceProviderInterface;
+use App\V2\Voice\VoiceTestCall;
+use App\V2\Voice\VoiceTestCallException;
 use App\V2\Voice\VoiceTracking;
 use App\V2\Voice\ZernioVoiceClient;
+use DateTimeImmutable;
+use DateTimeZone;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
@@ -134,10 +142,16 @@ class AiCallingWebController extends Controller
         }
 
         return Inertia::render('crm/AiCalling/Agents', [
-            'agents' => VoiceAgent::query()->where('organization_id', $orgId)->latest()->get(),
+            'agents' => $this->agentQuery()
+                ->with(['latestVersion', 'campaigns' => fn ($q) => $q->whereIn('status', VoiceAgent::BLOCKING_CAMPAIGN_STATUSES)->select(['id', 'agent_id', 'name'])])
+                ->latest()
+                ->get()
+                // Live agents keep using their published version until they are published again.
+                ->map(fn (VoiceAgent $a) => $a->makeHidden('latestVersion')->toArray() + ['unpublished_changes' => $a->hasUnpublishedChanges()]),
             'templates' => VoiceAgentTemplates::all(),
             'voices' => $voices['choices'],
             'default_voice_sample' => $voices['default_sample'],
+            'numbers' => $this->activeNumbers(),
         ]);
     }
 
@@ -163,8 +177,14 @@ class AiCallingWebController extends Controller
 
     public function updateAgent(Request $request, int $id): RedirectResponse
     {
-        $agent = VoiceAgent::query()->where('organization_id', $this->orgId())->findOrFail($id);
-        $agent->fill($this->validateAgent($request))->save();
+        $agent = $this->agentQuery()->findOrFail($id);
+        $data = $this->validateAgent($request);
+        $tpl = VoiceAgentTemplates::get($data['template']);
+        // Clearing the goal or opening line means "use the standard one", as when creating.
+        $agent->fill(array_merge($data, [
+            'objective' => ($data['objective'] ?? null) ?: $tpl['objective'],
+            'opening_line' => ($data['opening_line'] ?? null) ?: $tpl['opening_line'],
+        ]))->save();
 
         $this->audit('agent_updated', "Edited agent {$agent->name} (draft, not live until published)", 'voice_agent', $agent->id);
 
@@ -172,9 +192,25 @@ class AiCallingWebController extends Controller
         return back()->with('success', 'Agent saved. Publish to apply changes to new calls.');
     }
 
+    /** Removes the agent from the app. Its past calls and finished campaigns stay in the history. */
+    public function destroyAgent(int $id): RedirectResponse
+    {
+        $agent = $this->agentQuery()->findOrFail($id);
+
+        $campaign = $agent->campaigns()->whereIn('status', VoiceAgent::BLOCKING_CAMPAIGN_STATUSES)->first();
+        if ($campaign) {
+            return back()->with('error', "{$agent->name} is used by the campaign \"{$campaign->name}\". Stop that campaign first, then delete the agent.");
+        }
+
+        $agent->forceFill(['status' => VoiceAgent::STATUS_DELETED])->save();
+        $this->audit('agent_deleted', "Deleted agent {$agent->name}", 'voice_agent', $agent->id, [], 'warning');
+
+        return back()->with('success', 'Agent deleted.');
+    }
+
     public function publishAgent(int $id, VoiceAgentService $service): RedirectResponse
     {
-        $agent = VoiceAgent::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        $agent = $this->agentQuery()->findOrFail($id);
 
         try {
             $agent = $service->publish($agent);
@@ -189,6 +225,17 @@ class AiCallingWebController extends Controller
         $this->audit('agent_published', "Published {$agent->name} as version {$agent->version}", 'voice_agent', $agent->id, ['version' => $agent->version]);
 
         return back()->with('success', "Agent published (version {$agent->version}).");
+    }
+
+    private function activeNumbers(): Collection
+    {
+        return VoicePhoneNumber::query()->where('organization_id', $this->orgId())->where('status', 'active')->get(['id', 'e164', 'label']);
+    }
+
+    /** This workspace's agents, without the deleted ones. */
+    private function agentQuery(): Builder
+    {
+        return VoiceAgent::query()->where('organization_id', $this->orgId())->where('status', '!=', VoiceAgent::STATUS_DELETED);
     }
 
     /** @return array<string, mixed> */
@@ -242,19 +289,41 @@ class AiCallingWebController extends Controller
         return Inertia::render('crm/AiCalling/Campaigns', [
             'campaigns' => $campaigns,
             'agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', 'published')->get(['id', 'name', 'business_name', 'template']),
-            'numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->where('status', 'active')->get(['id', 'e164', 'label']),
+            'numbers' => $this->activeNumbers(),
             'defaults' => config('ai_calling.defaults'),
             'timezone' => $this->user()->timezone ?: 'UTC',
+            'timezones' => $this->timezoneChoices(),
         ]);
     }
 
-    public function storeCampaign(Request $request): RedirectResponse
+    /**
+     * Every time zone the form accepts, labelled so people can pick without knowing the format.
+     *
+     * @return list<array{value: string, label: string, sublabel: string}>
+     */
+    private function timezoneChoices(): array
+    {
+        $now = new DateTimeImmutable;
+
+        return array_map(function (string $zone) use ($now) {
+            $parts = explode('/', str_replace('_', ' ', $zone));
+            $region = count($parts) > 1 ? array_shift($parts) : '';
+
+            return [
+                'value' => $zone,
+                'label' => implode(', ', array_reverse($parts)).' (GMT'.$now->setTimezone(new DateTimeZone($zone))->format('P').')',
+                'sublabel' => $region,
+            ];
+        }, DateTimeZone::listIdentifiers());
+    }
+
+    public function storeCampaign(Request $request, VoiceLeadSource $leads, VoiceContactImporter $importer): RedirectResponse
     {
         $user = $this->user();
         $orgId = $this->orgId();
         $d = $request->validate([
             'name' => ['required', 'string', 'max:150'],
-            'agent_id' => ['required', Rule::exists('voice_agents', 'id')->where('organization_id', $orgId)],
+            'agent_id' => ['required', Rule::exists('voice_agents', 'id')->where('organization_id', $orgId)->whereNot('status', VoiceAgent::STATUS_DELETED)],
             'phone_number_id' => ['required', Rule::exists('voice_phone_numbers', 'id')->where('organization_id', $orgId)],
             'objective' => ['required', Rule::in(['lead_qualification', 'appointment_booking', 'follow_up', 'event_registration'])],
             'timezone' => ['required', 'timezone:all'],
@@ -269,13 +338,112 @@ class AiCallingWebController extends Controller
             'max_call_seconds' => ['required', 'integer', 'between:60,1500'],
         ]);
 
+        // Checked before anything is saved, so a mistake in the choice of people does not leave an empty campaign.
+        $picked = $request->input('lists') ? $this->pickedPeople($request, $leads) : null;
+
         $campaign = VoiceCampaign::query()->create($d + ['user_id' => $user->id, 'organization_id' => $orgId, 'status' => 'draft']);
         $this->audit('campaign_created', "Created campaign {$campaign->name}", 'voice_campaign', $campaign->id, [
             'hours' => $campaign->calling_hours_start.'-'.$campaign->calling_hours_end, 'max_concurrent' => $campaign->max_concurrent,
             'daily_limit' => $campaign->daily_call_limit, 'max_call_seconds' => $campaign->max_call_seconds,
         ]);
 
-        return back()->with('success', 'Campaign created. Add contacts, then start it.');
+        if ($picked) {
+            return back()->with('success', 'Campaign created. '.$this->addPickedPeople($campaign, $picked, $importer));
+        }
+
+        return back()->with('success', 'Campaign created. Add people, then start it.');
+    }
+
+    /** The user's lead lists with how many people in each can be called. */
+    public function leadLists(VoiceLeadSource $leads): JsonResponse
+    {
+        return response()->json(['lists' => $leads->lists($this->user()->id)]);
+    }
+
+    public function leadListPeople(Request $request, VoiceLeadSource $leads): JsonResponse
+    {
+        $d = $request->validate(['list_id' => ['required', 'string', 'max:191'], 'src' => ['required', Rule::in(['aud', 'sn', 'csv'])]]);
+
+        return response()->json($leads->listPeople($this->user()->id, $d['list_id'], $d['src']));
+    }
+
+    public function addLeads(Request $request, int $id, VoiceLeadSource $leads, VoiceContactImporter $importer): RedirectResponse
+    {
+        $campaign = VoiceCampaign::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        if ($campaign->status === 'stopped') {
+            return back()->with('error', 'This campaign is stopped. Create a new one to call more people.');
+        }
+
+        return back()->with('success', $this->addPickedPeople($campaign, $this->pickedPeople($request, $leads), $importer));
+    }
+
+    /**
+     * The people chosen from lead lists, with the user's statement that they agreed to be called.
+     *
+     * @return array{rows: list<array<string, mixed>>, no_code: int, consent_status: string, consent_evidence: string}
+     */
+    private function pickedPeople(Request $request, VoiceLeadSource $leads): array
+    {
+        $d = $request->validate([
+            'lists' => ['required', 'array', 'max:100'],
+            'lists.*.list_id' => ['required', 'string', 'max:191'],
+            'lists.*.src' => ['required', Rule::in(['aud', 'sn', 'csv'])],
+            'lists.*.select_all' => ['boolean'],
+            'lists.*.lead_ids' => ['array', 'max:'.VoiceLeadSource::MAX_PER_ADD],
+            'lists.*.lead_ids.*' => ['integer'],
+            'consent_status' => ['required', Rule::in((array) config('ai_calling.callable_consent'))],
+            'consent_evidence' => ['required', 'string', 'min:10', 'max:500'],
+            'consent_confirmed' => ['accepted'],
+        ], [
+            'lists.required' => 'Choose who to add.',
+            'consent_status.required' => 'Choose how they agreed to be called.',
+            'consent_evidence.required' => 'Say when and how they agreed.',
+            'consent_evidence.min' => 'Add a little more detail about when and how they agreed.',
+            'consent_confirmed.accepted' => 'Confirm that these people agreed to be called.',
+        ]);
+
+        $found = $leads->selected($this->user()->id, $d['lists']);
+
+        if ($found['rows'] === []) {
+            throw ValidationException::withMessages(['lists' => $found['no_code'] > 0
+                ? 'None of those numbers has a country code, so they cannot be called.'
+                : 'Choose at least one person with a phone number.']);
+        }
+        if (count($found['rows']) > VoiceLeadSource::MAX_PER_ADD) {
+            throw ValidationException::withMessages(['lists' => 'Add at most '.number_format(VoiceLeadSource::MAX_PER_ADD).' people at a time.']);
+        }
+
+        return $found + Arr::only($d, ['consent_status', 'consent_evidence']);
+    }
+
+    /**
+     * @param  array{rows: list<array<string, mixed>>, no_code: int, consent_status: string, consent_evidence: string}  $picked
+     * @return string what happened, in words for the user
+     */
+    private function addPickedPeople(VoiceCampaign $campaign, array $picked, VoiceContactImporter $importer): string
+    {
+        $user = $this->user();
+        $consent = [
+            'consent_status' => $picked['consent_status'],
+            'consent_evidence' => $picked['consent_evidence'],
+            'consent_source' => mb_substr('Confirmed by '.$user->name, 0, 120),
+        ];
+
+        $imported = $importer->import($user->id, $this->orgId(), array_map(fn (array $row) => $row + $consent, $picked['rows']), 'leads:campaign-'.$campaign->id);
+        $res = app(VoiceCampaignService::class)->addPeople($campaign, $imported['contact_ids']);
+
+        $this->audit('leads_added', "Added people from lead lists to {$campaign->name}", 'voice_campaign', $campaign->id, $res + [
+            'without_country_code' => $picked['no_code'], 'consent_status' => $picked['consent_status'], 'consent_evidence' => $picked['consent_evidence'],
+        ]);
+
+        $people = fn (int $n) => $n === 1 ? '1 person' : number_format($n).' people';
+
+        return implode(' ', array_filter([
+            $people($res['added']).' added.',
+            $res['already'] ? $people($res['already']).' already on the list.' : null,
+            $res['blocked'] ? $people($res['blocked']).' left off: they asked not to be called.' : null,
+            $picked['no_code'] ? $people($picked['no_code']).' skipped: no country code on the number.' : null,
+        ]));
     }
 
     public function addContacts(Request $request, int $id, VoiceContactImporter $importer): RedirectResponse
@@ -294,14 +462,7 @@ class AiCallingWebController extends Controller
         $user = $this->user();
         $res = $importer->import($user->id, $this->orgId(), $rows, 'csv:campaign-'.$campaign->id);
 
-        foreach (array_chunk($res['contact_ids'], 500) as $chunk) {
-            $existing = VoiceCampaignContact::query()->where('campaign_id', $campaign->id)->whereIn('contact_id', $chunk)->pluck('contact_id')->all();
-            $new = array_diff($chunk, $existing);
-            VoiceCampaignContact::query()->insert(array_map(fn ($cid) => [
-                'campaign_id' => $campaign->id, 'contact_id' => $cid, 'status' => 'pending',
-                'created_at' => now(), 'updated_at' => now(),
-            ], $new));
-        }
+        app(VoiceCampaignService::class)->addPeople($campaign, $res['contact_ids']);
 
         $this->audit('contacts_imported', "Imported contacts into {$campaign->name}", 'voice_campaign', $campaign->id, [
             'created' => $res['created'], 'updated' => $res['updated'], 'invalid' => $res['invalid'], 'without_consent' => $res['no_consent'],
@@ -343,6 +504,77 @@ class AiCallingWebController extends Controller
         return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
     }
 
+    /** Calls the number typed in, so the user can hear an agent before it calls anyone else. */
+    public function testCall(Request $request, VoiceTestCall $calls, VoiceContactImporter $importer): JsonResponse
+    {
+        // Answered as JSON here: this app otherwise redirects when validation fails outside the API.
+        $refuse = fn (string $field, string $message) => response()->json(['message' => $message, 'errors' => [$field => [$message]]], 422);
+
+        $validator = Validator::make($request->all(), [
+            'agent_id' => ['required', 'integer'],
+            'phone_number_id' => ['required', 'integer'],
+            'to' => ['required', 'string', 'max:40'],
+            'name' => ['nullable', 'string', 'max:80'],
+            'confirmed' => ['accepted'],
+        ], [
+            'to.required' => 'Enter your phone number.',
+            'confirmed.accepted' => 'Confirm that this is your number, or that its owner expects the call.',
+        ]);
+        if ($validator->fails()) {
+            $field = (string) $validator->errors()->keys()[0];
+
+            return $refuse($field, $validator->errors()->first($field));
+        }
+        $d = $validator->validated();
+
+        $to = $importer->normalizePhone($d['to']);
+        if ($to === null) {
+            return $refuse('to', 'Start with + and the country code, for example +1 or +44.');
+        }
+
+        $agent = $this->agentQuery()->findOrFail($d['agent_id']);
+        $number = VoicePhoneNumber::query()->where('organization_id', $this->orgId())->findOrFail($d['phone_number_id']);
+
+        try {
+            $session = $calls->place($this->user(), $agent, $number, $to, $d['name'] ?? null);
+        } catch (VoiceTestCallException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
+        }
+
+        return response()->json($this->testCallState($session));
+    }
+
+    /** Where a test call has got to; asks for the result if it has not arrived yet. */
+    public function testCallStatus(int $id, VoiceCallSync $sync): JsonResponse
+    {
+        $session = VoiceCallSession::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        abort_unless($session->isTest(), 404);
+
+        $waiting = in_array($session->status, VoiceCallSession::ACTIVE_STATUSES, true)
+            || ($session->status === 'ended' && $session->analysis === null);
+        if ($waiting && $session->provider_call_id && cache()->add("ai_calling.sync_call.{$session->id}", true, 4)) {
+            $sync->sync($session);
+            $session->refresh();
+        }
+
+        return response()->json($this->testCallState($session));
+    }
+
+    /** @return array<string, mixed> */
+    private function testCallState(VoiceCallSession $session): array
+    {
+        return [
+            'id' => $session->id,
+            'status' => $session->status,
+            'outcome' => $session->outcome,
+            'duration_seconds' => $session->duration_seconds,
+            'summary' => $session->summary,
+            'transcript' => $session->transcript,
+            // The summary is written a little after the call ends.
+            'complete' => in_array($session->status, ['failed', 'skipped'], true) || ($session->status === 'ended' && $session->analysis !== null),
+        ];
+    }
+
     public function history(Request $request): Response
     {
         $orgId = $this->orgId();
@@ -362,6 +594,7 @@ class AiCallingWebController extends Controller
             ->withQueryString()
             ->through(fn (VoiceCallSession $s) => [
                 'id' => $s->id,
+                'is_test' => $s->isTest(),
                 'contact' => $s->contact?->name ?: $s->to_number,
                 'company' => $s->contact?->company,
                 'agent' => $s->agent?->name,

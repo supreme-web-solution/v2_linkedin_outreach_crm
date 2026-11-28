@@ -204,10 +204,16 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
         Route::post('agents', [$c, 'storeAgent'])->name('agents.store');
         Route::put('agents/{id}', [$c, 'updateAgent'])->whereNumber('id')->name('agents.update');
         Route::post('agents/{id}/publish', [$c, 'publishAgent'])->whereNumber('id')->name('agents.publish');
+        Route::delete('agents/{id}', [$c, 'destroyAgent'])->whereNumber('id')->name('agents.destroy');
         Route::get('campaigns', [$c, 'campaigns'])->name('campaigns');
         Route::post('campaigns', [$c, 'storeCampaign'])->name('campaigns.store');
         Route::post('campaigns/{id}/contacts', [$c, 'addContacts'])->whereNumber('id')->name('campaigns.contacts');
         Route::post('campaigns/{id}/status', [$c, 'setCampaignStatus'])->whereNumber('id')->name('campaigns.status');
+        Route::post('campaigns/{id}/leads', [$c, 'addLeads'])->whereNumber('id')->name('campaigns.leads');
+        Route::get('lead-lists', [$c, 'leadLists'])->name('lead-lists');
+        Route::get('lead-lists/people', [$c, 'leadListPeople'])->name('lead-lists.people');
+        Route::post('test-calls', [$c, 'testCall'])->middleware('throttle:10,1')->name('test-calls.store');
+        Route::get('test-calls/{id}', [$c, 'testCallStatus'])->whereNumber('id')->name('test-calls.show');
         Route::get('credits', [$c, 'credits'])->name('credits');
         Route::get('history', [$c, 'history'])->name('history');
         Route::get('appointments', [$c, 'appointments'])->name('appointments');

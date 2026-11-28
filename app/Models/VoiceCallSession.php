@@ -22,6 +22,22 @@ class VoiceCallSession extends Model
 
     public const ACTIVE_STATUSES = ['queued', 'dialing', 'ongoing'];
 
+    /** Starts the key of a call someone placed to hear an agent, outside any campaign. */
+    public const TEST_KEY_PREFIX = 'test-';
+
+    public function isTest(): bool
+    {
+        return str_starts_with((string) $this->idempotency_key, self::TEST_KEY_PREFIX);
+    }
+
+    /** Who should hear about this call: the campaign owner, or whoever placed the test call. */
+    public function ownerId(): ?int
+    {
+        $id = $this->campaign?->user_id ?? $this->started_by_user_id;
+
+        return $id ? (int) $id : null;
+    }
+
     public function campaign(): BelongsTo
     {
         return $this->belongsTo(VoiceCampaign::class, 'campaign_id');

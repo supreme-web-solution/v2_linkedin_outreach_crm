@@ -1,26 +1,37 @@
 <script setup lang="ts">
-import { Head, router, useForm } from '@inertiajs/vue3';
-import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import AgentForm from '@/components/ai-calling/AgentForm.vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
-import AppSelect from '@/components/ui/AppSelect.vue';
+import StatusPill from '@/components/ai-calling/StatusPill.vue';
+import TestCallDialog from '@/components/ai-calling/TestCallDialog.vue';
 import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import EmptyState from '@/components/ui/EmptyState.vue';
+import { agentSettings } from '@/lib/voiceAgentForm';
+import type {
+    SavedAgentSettings,
+    VoiceChoice,
+    VoiceTemplate,
+} from '@/lib/voiceAgentForm';
 import {
     voiceAvatar as avatar,
     voicePersona as persona,
 } from '@/lib/voiceAgents';
 import {
-    BookOpen,
     Bot,
-    Check,
-    ChevronDown,
-    MessageSquareText,
     Mic,
-    Play,
+    Pencil,
+    PhoneCall,
     Plus,
     ShieldCheck,
-    SlidersHorizontal,
-    Square,
+    Trash2,
+    Upload,
     X,
 } from '@lucide/vue';
 
@@ -34,7 +45,7 @@ defineOptions({
     },
 });
 
-interface Agent {
+type Agent = SavedAgentSettings & {
     id: number;
     name: string;
     business_name: string;
@@ -42,208 +53,143 @@ interface Agent {
     status: string;
     version: number;
     voice_id: string | null;
-    language: string;
-    personality: string;
-}
-interface Template {
-    label: string;
-    description: string;
-    objective: string;
-    opening_line: string;
-    questions: string[];
-}
-interface Voice {
-    id: string;
-    name: string;
-    provider: string;
-    gender: string;
-    accent: string | null;
-    preview?: string | null;
-}
+    unpublished_changes: boolean;
+    /** Campaigns that still need this agent. */
+    campaigns: { id: number; name: string }[];
+};
 
 const props = defineProps<{
     agents: Agent[];
-    templates: Record<string, Template>;
-    voices: Voice[];
+    templates: Record<string, VoiceTemplate>;
+    voices: VoiceChoice[];
     default_voice_sample: string | null;
+    numbers: { id: number; e164: string; label: string | null }[];
 }>();
 
 const roleName = (key: string) =>
     (props.templates[key]?.label ?? '').replace(/^AI /, '');
-
-const tones = [
-    { value: 'professional', label: 'Professional' },
-    { value: 'friendly', label: 'Friendly' },
-    { value: 'consultative', label: 'Consultative' },
-    { value: 'energetic', label: 'Energetic' },
-];
-const speeds = [
-    { value: 'slow', label: 'Slow' },
-    { value: 'normal', label: 'Normal' },
-    { value: 'fast', label: 'Fast' },
-];
+const voiceName = (id: string | null) =>
+    !id
+        ? 'Default voice'
+        : (props.voices.find((v) => v.id === id)?.name ?? 'Chosen voice');
 
 const showForm = ref(props.agents.length === 0);
-const form = useForm({
-    template: 'lead_qualifier',
-    name: '',
-    business_name: '',
-    voice_id: '',
-    language: 'en-US',
-    personality: 'professional',
-    speaking_speed: 'normal',
-    objective: '',
-    opening_line: '',
-    knowledge: {
-        company: '',
-        services: '',
-        pricing: '',
-        target_customers: '',
-        hours: '',
-        booking: '',
-        faqs: '',
-        objections: '',
-    } as Record<string, string>,
-    qualification_questions: [
-        ...(props.templates.lead_qualifier?.questions ?? []),
-    ] as string[],
-    restrictions: '',
-    transfer_number: '',
-});
-const open = reactive({ script: false, knowledge: false, more: false });
-
-const tpl = computed(() => props.templates[form.template]);
-const knowledgeFields: [string, string, string][] = [
-    ['company', 'About your business', 'What you do and who you help'],
-    ['services', 'Products and services', 'What you offer'],
-    ['pricing', 'Pricing', 'Only prices written here are quoted'],
-    ['faqs', 'Common questions', 'Questions and your answers'],
-    [
-        'objections',
-        'Common objections',
-        'e.g. "We already have an agency" and your reply',
-    ],
-    ['booking', 'Next step', 'e.g. "Book a 20 minute call"'],
-];
-const knowledgeCount = computed(
-    () =>
-        knowledgeFields.filter(([key]) => form.knowledge[key]?.trim()).length +
-        (form.restrictions.trim() ? 1 : 0),
-);
-const openingHint = 'Type {{contact_name}} where their name should be said.';
-
-/** What the contact hears first, mirroring the AI introduction the server adds. */
-const preview = computed(() => {
-    let line = form.opening_line.trim();
-
-    if (
-        line &&
-        !/\b(AI|A\.I\.|artificial|automated|virtual assistant|digital assistant)\b/i.test(
-            line,
-        )
-    ) {
-        line = `This is {{agent_name}}, an AI assistant calling for {{business_name}}. ${line}`;
-    }
-
-    return (line || tpl.value.opening_line)
-        .replaceAll('{{contact_name}}', 'Jordan')
-        .replaceAll('{{agent_name}}', form.name.trim() || 'your agent')
-        .replaceAll(
-            '{{business_name}}',
-            form.business_name.trim() || 'your business',
-        );
-});
-
-const voiceLabel = (v: Voice) =>
-    [v.name, [v.gender, v.accent].filter(Boolean).join(', ')]
-        .filter(Boolean)
-        .join(' · ');
-const voiceName = (id: string | null) =>
-    props.voices.find((v) => v.id === id)?.name ?? 'Default voice';
-const sample = computed(() =>
-    form.voice_id
-        ? (props.voices.find((v) => v.id === form.voice_id)?.preview ?? null)
-        : props.default_voice_sample,
-);
-
-const playing = ref(false);
-let audio: HTMLAudioElement | null = null;
-
-function stopVoice() {
-    audio?.pause();
-    audio = null;
-    playing.value = false;
-}
-
-function toggleVoice() {
-    if (playing.value) {
-        stopVoice();
-
-        return;
-    }
-
-    if (!sample.value) {
-        return;
-    }
-
-    audio = new Audio(sample.value);
-    audio.onended = stopVoice;
-    audio.onerror = stopVoice;
-    playing.value = true;
-    audio.play().catch(stopVoice);
-}
-
-watch(() => form.voice_id, stopVoice);
-onBeforeUnmount(stopVoice);
-
-function pickTemplate(key: string) {
-    if (form.template === key) {
-        return;
-    }
-
-    form.template = key;
-    form.qualification_questions = [...props.templates[key].questions];
-}
+const form = useForm(agentSettings(props.templates));
 
 function submit() {
-    stopVoice();
     form.post('/ai-calling/agents', {
         preserveScroll: true,
         onSuccess: () => {
             showForm.value = false;
             form.reset('name', 'business_name');
         },
-        onError: (errors) => {
-            // Open the folded section that holds the field with the problem.
-            open.more = open.more || 'transfer_number' in errors;
-            open.script =
-                open.script ||
-                ['opening_line', 'objective'].some((k) => k in errors);
-            open.knowledge =
-                open.knowledge ||
-                Object.keys(errors).some(
-                    (k) => k.startsWith('knowledge') || k === 'restrictions',
-                );
+    });
+}
+
+const publishing = ref<number | null>(null);
+
+function publish(id: number) {
+    router.post(
+        `/ai-calling/agents/${id}/publish`,
+        {},
+        {
+            preserveScroll: true,
+            onStart: () => (publishing.value = id),
+            onFinish: () => (publishing.value = null),
+        },
+    );
+}
+
+const editing = ref<Agent | null>(null);
+const editForm = useForm(agentSettings(props.templates));
+// Separate from the agent, so the window keeps its contents while it closes.
+const editorOpen = ref(false);
+
+function edit(a: Agent) {
+    editForm.defaults(agentSettings(props.templates, a));
+    editForm.reset();
+    editForm.clearErrors();
+    editing.value = a;
+    editorOpen.value = true;
+}
+
+function closeEditor() {
+    if (editForm.processing) {
+        return;
+    }
+
+    if (editForm.isDirty && !confirm('Discard your changes?')) {
+        return;
+    }
+
+    editorOpen.value = false;
+}
+
+function save(thenPublish: boolean) {
+    const id = editing.value?.id;
+
+    if (!id) {
+        return;
+    }
+
+    editForm.put(`/ai-calling/agents/${id}`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            editorOpen.value = false;
+
+            if (thenPublish) {
+                publish(id);
+            }
         },
     });
 }
 
-function publish(a: Agent) {
-    router.post(
-        `/ai-calling/agents/${a.id}/publish`,
-        {},
-        { preserveScroll: true },
-    );
+const deleting = ref<Agent | null>(null);
+const deleteOpen = ref(false);
+const removing = ref(false);
+
+function askToDelete(a: Agent) {
+    deleting.value = a;
+    deleteOpen.value = true;
 }
 
-const field =
-    'w-full rounded-lg border bg-background px-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20';
-const chip = (active: boolean) => [
-    'rounded-full border px-3.5 py-1.5 text-sm font-medium transition',
-    active
-        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-        : 'bg-background text-foreground/70 hover:border-primary/40 hover:text-foreground',
-];
+function remove() {
+    if (!deleting.value) {
+        return;
+    }
+
+    router.delete(`/ai-calling/agents/${deleting.value.id}`, {
+        preserveScroll: true,
+        onStart: () => (removing.value = true),
+        onFinish: () => {
+            removing.value = false;
+            deleteOpen.value = false;
+        },
+    });
+}
+
+const published = computed(() =>
+    props.agents.filter((a) => a.status === 'published'),
+);
+const testOpen = ref(false);
+const testAgent = ref<number>();
+
+function testCall(id: number) {
+    testAgent.value = id;
+    testOpen.value = true;
+}
+
+const status = (a: Agent) => {
+    if (a.status !== 'published') {
+        return { tone: 'amber', label: 'Draft · publish to use it' } as const;
+    }
+
+    return a.unpublished_changes
+        ? ({ tone: 'amber', label: 'Changes not published yet' } as const)
+        : ({ tone: 'green', label: `Live · version ${a.version}` } as const);
+};
+const needsPublish = (a: Agent) =>
+    a.status !== 'published' || a.unpublished_changes;
 </script>
 
 <template>
@@ -265,435 +211,12 @@ const chip = (active: boolean) => [
         <AiCallingTabs />
 
         <form v-if="showForm" class="mb-8 space-y-6" @submit.prevent="submit">
-            <section>
-                <h2 id="pick-caller" class="mb-3 text-lg font-semibold">
-                    Who should make your calls?
-                </h2>
-                <div
-                    role="radiogroup"
-                    aria-labelledby="pick-caller"
-                    class="grid gap-4 md:grid-cols-3"
-                >
-                    <button
-                        v-for="(t, key) in templates"
-                        :key="key"
-                        type="button"
-                        role="radio"
-                        :aria-checked="form.template === key"
-                        class="group relative flex items-center gap-4 overflow-hidden rounded-2xl border bg-card p-4 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-lg focus-visible:ring-2 focus-visible:ring-primary md:flex-col md:gap-0 md:p-5 md:text-center"
-                        :class="
-                            form.template === key
-                                ? 'border-primary shadow-lg ring-2 ring-primary/30'
-                                : 'hover:border-primary/40'
-                        "
-                        @click="pickTemplate(String(key))"
-                    >
-                        <span
-                            class="pointer-events-none absolute inset-0 bg-gradient-to-b to-transparent transition-opacity md:bottom-auto md:h-32"
-                            :class="[
-                                persona(String(key)).glow,
-                                form.template === key
-                                    ? 'opacity-100'
-                                    : 'opacity-50 group-hover:opacity-80',
-                            ]"
-                        />
-                        <span
-                            v-if="form.template === key"
-                            class="absolute top-3 right-3 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground shadow"
-                        >
-                            <Check class="size-4" />
-                        </span>
-                        <span class="relative shrink-0 md:mb-3">
-                            <span
-                                v-if="form.template === key"
-                                class="absolute inset-0 rounded-full bg-primary/30 motion-safe:animate-ping"
-                                style="animation-duration: 2.4s"
-                            />
-                            <img
-                                :src="avatar(String(key))"
-                                alt=""
-                                class="relative size-20 rounded-full object-cover shadow-md ring-4 ring-card transition duration-300 group-hover:scale-105 md:size-28"
-                            />
-                            <span
-                                class="absolute right-1 bottom-1 size-3.5 rounded-full bg-emerald-500 ring-2 ring-card md:right-2 md:bottom-2"
-                            />
-                        </span>
-                        <span
-                            class="relative flex min-w-0 flex-col items-start gap-1 md:items-center"
-                        >
-                            <span class="text-base font-semibold">{{
-                                roleName(String(key))
-                            }}</span>
-                            <span class="text-sm text-muted-foreground">{{
-                                persona(String(key)).tagline
-                            }}</span>
-                            <span
-                                class="mt-1 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium"
-                                >Best for: {{ persona(String(key)).best }}</span
-                            >
-                        </span>
-                    </button>
-                </div>
-            </section>
-
-            <div class="grid gap-4 lg:grid-cols-5">
-                <section
-                    class="space-y-4 rounded-2xl border bg-card p-5 shadow-sm lg:col-span-3"
-                >
-                    <h2 class="text-lg font-semibold">Make it yours</h2>
-                    <div class="grid gap-3 sm:grid-cols-2">
-                        <label class="block text-sm font-medium">
-                            Agent name
-                            <input
-                                v-model="form.name"
-                                placeholder="e.g. Sarah"
-                                :class="field"
-                                class="mt-1.5 h-10 font-normal"
-                                required
-                            />
-                        </label>
-                        <label class="block text-sm font-medium">
-                            Business name
-                            <input
-                                v-model="form.business_name"
-                                placeholder="e.g. Acme Studio"
-                                :class="field"
-                                class="mt-1.5 h-10 font-normal"
-                                required
-                            />
-                        </label>
-                    </div>
-                    <div>
-                        <div class="mb-1.5 text-sm font-medium">Voice</div>
-                        <div class="flex gap-2">
-                            <AppSelect
-                                v-model="form.voice_id"
-                                aria-label="Voice"
-                                class="h-10 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm"
-                            >
-                                <option value="">Default voice</option>
-                                <option
-                                    v-for="v in voices"
-                                    :key="v.id"
-                                    :value="v.id"
-                                >
-                                    {{ voiceLabel(v) }}
-                                </option>
-                            </AppSelect>
-                            <Button
-                                type="button"
-                                class="h-10"
-                                :disabled="!sample"
-                                :title="
-                                    sample
-                                        ? undefined
-                                        : 'No sample for this voice'
-                                "
-                                @click="toggleVoice"
-                            >
-                                <component
-                                    :is="playing ? Square : Play"
-                                    class="size-4"
-                                />
-                                {{ playing ? 'Stop' : 'Listen' }}
-                            </Button>
-                        </div>
-                    </div>
-                    <div>
-                        <div class="mb-1.5 text-sm font-medium">Tone</div>
-                        <div class="flex flex-wrap gap-2">
-                            <button
-                                v-for="t in tones"
-                                :key="t.value"
-                                type="button"
-                                :aria-pressed="form.personality === t.value"
-                                :class="chip(form.personality === t.value)"
-                                @click="form.personality = t.value"
-                            >
-                                {{ t.label }}
-                            </button>
-                        </div>
-                    </div>
-                </section>
-
-                <aside
-                    class="relative flex flex-col overflow-hidden rounded-2xl bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 p-5 text-white shadow-lg lg:col-span-2"
-                >
-                    <div
-                        class="pointer-events-none absolute -top-16 -right-16 size-48 rounded-full bg-blue-500/25 blur-3xl"
-                    />
-                    <div class="relative flex items-center gap-3">
-                        <img
-                            :src="avatar(form.template)"
-                            alt=""
-                            class="size-14 rounded-full object-cover ring-2 ring-white/30"
-                        />
-                        <div class="min-w-0">
-                            <div class="truncate font-semibold">
-                                {{ form.name.trim() || 'Your agent' }}
-                            </div>
-                            <div class="truncate text-xs text-white/60">
-                                {{ roleName(form.template) }}
-                            </div>
-                        </div>
-                        <div
-                            class="voice-bars ml-auto"
-                            :class="{ 'is-playing': playing }"
-                            aria-hidden="true"
-                        >
-                            <span v-for="i in 5" :key="i" />
-                        </div>
-                    </div>
-                    <div
-                        class="relative mt-5 text-xs font-medium tracking-wide text-white/50 uppercase"
-                    >
-                        First thing they hear
-                    </div>
-                    <p
-                        class="relative mt-2 rounded-2xl rounded-tl-sm bg-white/10 p-4 text-sm leading-relaxed ring-1 ring-white/10"
-                        aria-live="polite"
-                    >
-                        {{ preview }}
-                    </p>
-                </aside>
-            </div>
-
-            <div
-                class="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm"
-            >
-                <div>
-                    <button
-                        type="button"
-                        class="flex w-full items-center gap-3 p-4 text-left hover:bg-muted/50"
-                        :aria-expanded="open.script"
-                        @click="open.script = !open.script"
-                    >
-                        <span
-                            class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-                            ><MessageSquareText class="size-4"
-                        /></span>
-                        <span class="min-w-0 flex-1">
-                            <span class="block text-sm font-semibold"
-                                >Script</span
-                            >
-                            <span class="block text-xs text-muted-foreground"
-                                >Ready to use ·
-                                {{
-                                    form.qualification_questions.filter(Boolean)
-                                        .length
-                                }}
-                                questions</span
-                            >
-                        </span>
-                        <ChevronDown
-                            class="size-4 shrink-0 transition-transform"
-                            :class="{ 'rotate-180': open.script }"
-                        />
-                    </button>
-                    <div v-show="open.script" class="space-y-4 px-4 pb-4">
-                        <label class="block text-sm font-medium">
-                            Opening line
-                            <textarea
-                                v-model="form.opening_line"
-                                rows="2"
-                                :class="field"
-                                class="mt-1.5 py-2 font-normal"
-                                placeholder="Leave empty to use the one shown in the preview"
-                            />
-                            <span
-                                class="mt-1 block text-xs font-normal text-muted-foreground"
-                                v-text="openingHint"
-                            />
-                        </label>
-                        <label class="block text-sm font-medium">
-                            Goal of the call
-                            <textarea
-                                v-model="form.objective"
-                                rows="2"
-                                :class="field"
-                                class="mt-1.5 py-2 font-normal"
-                                :placeholder="tpl.objective"
-                            />
-                        </label>
-                        <div>
-                            <div class="mb-1.5 text-sm font-medium">
-                                Questions it asks
-                            </div>
-                            <div class="space-y-2">
-                                <div
-                                    v-for="(
-                                        _, i
-                                    ) in form.qualification_questions"
-                                    :key="i"
-                                    class="flex gap-2"
-                                >
-                                    <input
-                                        v-model="
-                                            form.qualification_questions[i]
-                                        "
-                                        :aria-label="`Question ${i + 1}`"
-                                        :class="field"
-                                        class="h-10"
-                                    />
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        class="size-10 shrink-0"
-                                        :aria-label="`Remove question ${i + 1}`"
-                                        @click="
-                                            form.qualification_questions.splice(
-                                                i,
-                                                1,
-                                            )
-                                        "
-                                    >
-                                        <X class="size-4" />
-                                    </Button>
-                                </div>
-                                <button
-                                    v-if="
-                                        form.qualification_questions.length < 10
-                                    "
-                                    type="button"
-                                    class="flex items-center gap-1 text-sm font-medium text-primary"
-                                    @click="
-                                        form.qualification_questions.push('')
-                                    "
-                                >
-                                    <Plus class="size-4" /> Add question
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div>
-                    <button
-                        type="button"
-                        class="flex w-full items-center gap-3 p-4 text-left hover:bg-muted/50"
-                        :aria-expanded="open.knowledge"
-                        @click="open.knowledge = !open.knowledge"
-                    >
-                        <span
-                            class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-                            ><BookOpen class="size-4"
-                        /></span>
-                        <span class="min-w-0 flex-1">
-                            <span class="block text-sm font-semibold"
-                                >Business knowledge</span
-                            >
-                            <span class="block text-xs text-muted-foreground">{{
-                                knowledgeCount
-                                    ? `${knowledgeCount} added`
-                                    : 'Recommended · it only states facts you add'
-                            }}</span>
-                        </span>
-                        <ChevronDown
-                            class="size-4 shrink-0 transition-transform"
-                            :class="{ 'rotate-180': open.knowledge }"
-                        />
-                    </button>
-                    <div
-                        v-show="open.knowledge"
-                        class="grid gap-3 px-4 pb-4 md:grid-cols-2"
-                    >
-                        <label
-                            v-for="[key, label, hint] in knowledgeFields"
-                            :key="key"
-                            class="block text-sm font-medium"
-                        >
-                            {{ label }}
-                            <textarea
-                                v-model="form.knowledge[key]"
-                                rows="3"
-                                :placeholder="hint"
-                                :class="field"
-                                class="mt-1.5 py-2 font-normal"
-                            />
-                        </label>
-                        <label class="block text-sm font-medium md:col-span-2">
-                            Never say or promise
-                            <textarea
-                                v-model="form.restrictions"
-                                rows="2"
-                                placeholder="e.g. Never guarantee results"
-                                :class="field"
-                                class="mt-1.5 py-2 font-normal"
-                            />
-                        </label>
-                    </div>
-                </div>
-
-                <div>
-                    <button
-                        type="button"
-                        class="flex w-full items-center gap-3 p-4 text-left hover:bg-muted/50"
-                        :aria-expanded="open.more"
-                        @click="open.more = !open.more"
-                    >
-                        <span
-                            class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
-                            ><SlidersHorizontal class="size-4"
-                        /></span>
-                        <span class="min-w-0 flex-1">
-                            <span class="block text-sm font-semibold"
-                                >More options</span
-                            >
-                            <span class="block text-xs text-muted-foreground"
-                                >Speaking speed and transfer to a person</span
-                            >
-                        </span>
-                        <ChevronDown
-                            class="size-4 shrink-0 transition-transform"
-                            :class="{ 'rotate-180': open.more }"
-                        />
-                    </button>
-                    <div
-                        v-show="open.more"
-                        class="grid gap-4 px-4 pb-4 md:grid-cols-2"
-                    >
-                        <div>
-                            <div class="mb-1.5 text-sm font-medium">
-                                Speaking speed
-                            </div>
-                            <div class="flex flex-wrap gap-2">
-                                <button
-                                    v-for="s in speeds"
-                                    :key="s.value"
-                                    type="button"
-                                    :aria-pressed="
-                                        form.speaking_speed === s.value
-                                    "
-                                    :class="
-                                        chip(form.speaking_speed === s.value)
-                                    "
-                                    @click="form.speaking_speed = s.value"
-                                >
-                                    {{ s.label }}
-                                </button>
-                            </div>
-                        </div>
-                        <label class="block text-sm font-medium">
-                            Transfer calls to (optional)
-                            <input
-                                v-model="form.transfer_number"
-                                placeholder="+441234567890"
-                                :class="field"
-                                class="mt-1.5 h-10 font-normal"
-                            />
-                        </label>
-                    </div>
-                </div>
-            </div>
-
-            <div
-                v-if="Object.keys(form.errors).length"
-                role="alert"
-                class="text-sm text-destructive"
-            >
-                {{ Object.values(form.errors)[0] }}
-            </div>
+            <AgentForm
+                v-model:form="form"
+                :templates="templates"
+                :voices="voices"
+                :default-voice-sample="default_voice_sample"
+            />
             <div
                 class="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between"
             >
@@ -727,7 +250,7 @@ const chip = (active: boolean) => [
                 <article
                     v-for="a in agents"
                     :key="a.id"
-                    class="relative overflow-hidden rounded-2xl border bg-card p-4 shadow-sm transition hover:shadow-lg"
+                    class="relative flex flex-col overflow-hidden rounded-2xl border bg-card p-4 shadow-sm transition hover:shadow-lg"
                 >
                     <div
                         class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b to-transparent"
@@ -751,104 +274,183 @@ const chip = (active: boolean) => [
                                 {{ voiceName(a.voice_id) }}
                             </div>
                         </div>
-                    </div>
-                    <div
-                        class="relative mt-4 flex items-center justify-between gap-2"
-                    >
-                        <span
-                            class="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium"
-                            :class="
-                                a.status === 'published'
-                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                            "
+                        <Button
+                            variant="ghost"
+                            size="icon"
+                            class="shrink-0 self-start text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                            :aria-label="`Delete ${a.name}`"
+                            title="Delete agent"
+                            @click="askToDelete(a)"
                         >
-                            <span
-                                class="size-2 rounded-full"
-                                :class="
-                                    a.status === 'published'
-                                        ? 'bg-emerald-500 motion-safe:animate-pulse'
-                                        : 'bg-amber-500'
-                                "
-                            />
-                            {{
-                                a.status === 'published'
-                                    ? `Live · version ${a.version}`
-                                    : 'Draft · publish to use it'
-                            }}
-                        </span>
+                            <Trash2 class="size-4" />
+                        </Button>
+                    </div>
+                    <div class="relative mt-4">
+                        <StatusPill
+                            :tone="status(a).tone"
+                            :pulse="status(a).tone === 'green'"
+                            >{{ status(a).label }}</StatusPill
+                        >
+                    </div>
+                    <div class="relative mt-3 grid grid-cols-2 gap-2">
+                        <Button size="sm" variant="outline" @click="edit(a)">
+                            <Pencil class="size-4" /> Edit
+                        </Button>
                         <Button
                             size="sm"
-                            :variant="
-                                a.status === 'published' ? 'outline' : 'default'
-                            "
-                            @click="publish(a)"
+                            :variant="needsPublish(a) ? 'default' : 'outline'"
+                            :disabled="publishing !== null"
+                            @click="publish(a.id)"
                         >
+                            <Upload class="size-4" />
                             {{
-                                a.status === 'published'
-                                    ? 'Republish'
-                                    : 'Publish'
+                                publishing === a.id
+                                    ? 'Publishing…'
+                                    : a.status === 'published' &&
+                                        !a.unpublished_changes
+                                      ? 'Republish'
+                                      : 'Publish'
                             }}
+                        </Button>
+                        <Button
+                            v-if="a.status === 'published'"
+                            size="sm"
+                            class="col-span-2"
+                            :variant="needsPublish(a) ? 'outline' : 'default'"
+                            @click="testCall(a.id)"
+                        >
+                            <PhoneCall class="size-4" /> Test call
                         </Button>
                     </div>
                 </article>
             </div>
         </section>
+
+        <TestCallDialog
+            v-model:open="testOpen"
+            :agents="published"
+            :numbers="numbers"
+            :agent-id="testAgent"
+        />
+
+        <Dialog
+            :open="editorOpen"
+            @update:open="(open) => !open && closeEditor()"
+        >
+            <DialogContent
+                class="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl"
+            >
+                <div class="border-b p-5 pr-12">
+                    <DialogTitle>Edit {{ editing?.name }}</DialogTitle>
+                    <DialogDescription class="mt-1.5">
+                        {{
+                            editing?.status === 'published'
+                                ? 'Calls keep using the published version until you publish your changes.'
+                                : 'Publish when you are ready to use this agent in a campaign.'
+                        }}
+                    </DialogDescription>
+                </div>
+                <form class="flex min-h-0 flex-col" @submit.prevent>
+                    <div class="min-h-0 overflow-y-auto bg-muted/30 p-5">
+                        <AgentForm
+                            v-model:form="editForm"
+                            compact
+                            :templates="templates"
+                            :voices="voices"
+                            :default-voice-sample="default_voice_sample"
+                        />
+                    </div>
+                    <div
+                        class="flex flex-wrap items-center justify-end gap-2 border-t p-4"
+                    >
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            class="mr-auto"
+                            @click="closeEditor"
+                            >Cancel</Button
+                        >
+                        <Button
+                            type="button"
+                            variant="outline"
+                            :disabled="editForm.processing"
+                            @click="save(false)"
+                            >Save only</Button
+                        >
+                        <Button
+                            type="button"
+                            :disabled="editForm.processing"
+                            @click="save(true)"
+                        >
+                            <Upload class="size-4" />
+                            {{
+                                editForm.processing
+                                    ? 'Saving…'
+                                    : 'Save and publish'
+                            }}
+                        </Button>
+                    </div>
+                </form>
+            </DialogContent>
+        </Dialog>
+
+        <Dialog
+            :open="deleteOpen"
+            @update:open="(open) => !removing && (deleteOpen = open)"
+        >
+            <DialogContent>
+                <template v-if="deleting">
+                    <div class="flex items-center gap-3 pr-8">
+                        <img
+                            :src="avatar(deleting.template)"
+                            alt=""
+                            class="size-12 shrink-0 rounded-full object-cover"
+                        />
+                        <DialogTitle class="min-w-0 break-words">
+                            {{
+                                deleting.campaigns.length
+                                    ? `${deleting.name} is still in use`
+                                    : `Delete ${deleting.name}?`
+                            }}
+                        </DialogTitle>
+                    </div>
+                    <DialogDescription v-if="deleting.campaigns.length">
+                        Stop
+                        {{
+                            deleting.campaigns
+                                .map((c) => `“${c.name}”`)
+                                .join(', ')
+                        }}
+                        on the Campaigns tab first, then delete this agent.
+                    </DialogDescription>
+                    <DialogDescription v-else>
+                        You will not be able to use it again. Its past calls
+                        stay in your history.
+                    </DialogDescription>
+                    <div class="flex flex-wrap justify-end gap-2">
+                        <Button
+                            variant="outline"
+                            :disabled="removing"
+                            @click="deleteOpen = false"
+                            >Cancel</Button
+                        >
+                        <Button v-if="deleting.campaigns.length" as-child>
+                            <Link href="/ai-calling/campaigns"
+                                >Go to campaigns</Link
+                            >
+                        </Button>
+                        <Button
+                            v-else
+                            variant="destructive"
+                            :disabled="removing"
+                            @click="remove"
+                        >
+                            <Trash2 class="size-4" />
+                            {{ removing ? 'Deleting…' : 'Delete agent' }}
+                        </Button>
+                    </div>
+                </template>
+            </DialogContent>
+        </Dialog>
     </div>
 </template>
-
-<style scoped>
-.voice-bars {
-    display: flex;
-    height: 1.5rem;
-    align-items: center;
-    gap: 3px;
-}
-
-.voice-bars span {
-    width: 3px;
-    height: 100%;
-    border-radius: 9999px;
-    background: rgb(96 165 250);
-    transform: scaleY(0.35);
-    animation: voice-idle 1.8s ease-in-out infinite;
-}
-
-.voice-bars.is-playing span {
-    animation: voice-talk 0.7s ease-in-out infinite;
-}
-
-.voice-bars span:nth-child(2) {
-    animation-delay: -0.3s;
-}
-
-.voice-bars span:nth-child(3) {
-    animation-delay: -0.6s;
-}
-
-.voice-bars span:nth-child(4) {
-    animation-delay: -0.15s;
-}
-
-.voice-bars span:nth-child(5) {
-    animation-delay: -0.45s;
-}
-
-@keyframes voice-idle {
-    50% {
-        transform: scaleY(0.6);
-    }
-}
-
-@keyframes voice-talk {
-    50% {
-        transform: scaleY(1);
-    }
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .voice-bars span {
-        animation: none !important;
-    }
-}
-</style>

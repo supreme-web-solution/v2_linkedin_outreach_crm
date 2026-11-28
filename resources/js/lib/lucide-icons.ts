@@ -116,6 +116,7 @@ export { default as Radio } from '@lucide/vue/dist/esm/icons/radio.mjs';
 export { default as RefreshCw } from '@lucide/vue/dist/esm/icons/refresh-cw.mjs';
 export { default as Repeat } from '@lucide/vue/dist/esm/icons/repeat.mjs';
 export { default as Rocket } from '@lucide/vue/dist/esm/icons/rocket.mjs';
+export { default as RotateCcw } from '@lucide/vue/dist/esm/icons/rotate-ccw.mjs';
 export { default as Save } from '@lucide/vue/dist/esm/icons/save.mjs';
 export { default as ScanLine } from '@lucide/vue/dist/esm/icons/scan-line.mjs';
 export { default as ScrollText } from '@lucide/vue/dist/esm/icons/scroll-text.mjs';

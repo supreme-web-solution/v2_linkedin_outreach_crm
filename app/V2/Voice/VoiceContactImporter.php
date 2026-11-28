@@ -82,7 +82,8 @@ class VoiceContactImporter
 
     public function normalizePhone(string $raw): ?string
     {
-        $raw = trim($raw);
+        // "+44 (0)7911…" writes the local zero beside the country code; it is not dialled.
+        $raw = str_replace('(0)', '', trim($raw));
         $digits = preg_replace('/\D+/', '', $raw) ?? '';
         if (! str_starts_with($raw, '+') && ! str_starts_with($raw, '00')) {
             return null; // require an explicit country code; we never guess

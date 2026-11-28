@@ -30,6 +30,7 @@ defineOptions({
 
 interface Row {
     id: number;
+    is_test: boolean;
     contact: string;
     company: string | null;
     agent: string | null;
@@ -77,6 +78,9 @@ function filter(e: Event) {
     });
 }
 
+/** A call the checks stopped never gets a result, so it must not look unfinished. */
+const result = (s: Row) =>
+    s.outcome ?? (s.status === 'skipped' ? 'not_called' : null);
 const label = (o: string | null) => {
     const text = o ? o.replace(/_/g, ' ') : 'in progress';
 
@@ -232,10 +236,13 @@ function turns(transcript: string) {
                             >{{ context(s) }}</span
                         >
                     </span>
+                    <StatusPill v-if="s.is_test" tone="blue"
+                        >Test call</StatusPill
+                    >
                     <StatusPill
-                        :tone="tone(s.outcome)"
-                        :pulse="s.outcome === null"
-                        >{{ label(s.outcome) }}</StatusPill
+                        :tone="tone(result(s))"
+                        :pulse="result(s) === null"
+                        >{{ label(result(s)) }}</StatusPill
                     >
                     <span class="flex w-32 items-center justify-end">
                         <InterestMeter
@@ -331,7 +338,11 @@ function turns(transcript: string) {
                         v-if="!s.summary && !s.transcript"
                         class="text-xs text-muted-foreground"
                     >
-                        Analysis will appear here shortly after the call ends.
+                        {{
+                            ['failed', 'skipped'].includes(s.status)
+                                ? 'This call did not connect.'
+                                : 'Analysis will appear here shortly after the call ends.'
+                        }}
                     </div>
                 </div>
             </article>

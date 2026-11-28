@@ -4,7 +4,10 @@ namespace App\V2\Voice;
 
 use App\Models\User;
 use App\Models\VoiceCampaign;
+use App\Models\VoiceCampaignContact;
+use App\Models\VoiceContact;
 use App\Models\VoiceSetting;
+use App\Models\VoiceSuppression;
 
 /**
  * Campaign lifecycle shared by the UI and by Soci (the AI Employee), so both
@@ -14,6 +17,59 @@ use App\Models\VoiceSetting;
 class VoiceCampaignService
 {
     public function __construct(private readonly VoiceAudit $audit) {}
+
+    /**
+     * Put contacts on a campaign's call list. People who must not be called are left off.
+     *
+     * @param  list<int>  $contactIds
+     * @return array{added: int, already: int, blocked: int}
+     */
+    public function addPeople(VoiceCampaign $campaign, array $contactIds): array
+    {
+        $result = ['added' => 0, 'already' => 0, 'blocked' => 0];
+
+        foreach (array_chunk(array_values(array_unique($contactIds)), 500) as $chunk) {
+            $contacts = VoiceContact::query()->where('organization_id', $campaign->organization_id)->whereIn('id', $chunk)->get();
+            $suppressed = VoiceSuppression::query()->where('organization_id', $campaign->organization_id)
+                ->whereIn('phone_e164', $contacts->pluck('phone_e164'))->pluck('phone_e164')->flip();
+            $existing = VoiceCampaignContact::query()->where('campaign_id', $campaign->id)->whereIn('contact_id', $chunk)->get()->keyBy('contact_id');
+            $new = [];
+
+            foreach ($contacts as $contact) {
+                if ($contact->do_not_call || $suppressed->has($contact->phone_e164)) {
+                    $result['blocked']++;
+
+                    continue;
+                }
+
+                $enrolled = $existing->get($contact->id);
+                if (! $enrolled) {
+                    $new[] = [
+                        'campaign_id' => $campaign->id, 'contact_id' => $contact->id, 'status' => 'pending',
+                        'created_at' => now(), 'updated_at' => now(),
+                    ];
+
+                    continue;
+                }
+
+                // Left out earlier only because consent was missing: now that it is recorded, call them.
+                if ($enrolled->status === 'excluded' && in_array($enrolled->skip_reason, ['no_consent', 'no_consent_evidence'], true)
+                    && in_array($contact->consent_status, (array) config('ai_calling.callable_consent'), true) && filled($contact->consent_evidence)) {
+                    $enrolled->forceFill(['status' => 'pending', 'skip_reason' => null])->save();
+                    $result['added']++;
+
+                    continue;
+                }
+
+                $result['already']++;
+            }
+
+            VoiceCampaignContact::query()->insert($new);
+            $result['added'] += count($new);
+        }
+
+        return $result;
+    }
 
     /** @return list<string> Reasons the campaign cannot run yet (empty = ready). */
     public function readiness(VoiceCampaign $campaign): array
@@ -28,7 +84,7 @@ class VoiceCampaignService
             $problems[] = 'Connect an active phone number.';
         }
         if (! $campaign->campaignContacts()->exists()) {
-            $problems[] = 'Add contacts (with consent evidence).';
+            $problems[] = 'Add people who agreed to be called.';
         }
         if (config('ai_calling.kill_switch') || VoiceSetting::query()->where('organization_id', $campaign->organization_id)->value('kill_switch')) {
             $problems[] = 'The emergency stop is on. A person must release it first.';

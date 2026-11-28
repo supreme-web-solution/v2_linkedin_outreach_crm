@@ -34,7 +34,7 @@ class VoiceFollowUpService
             'opted_out' => 'Opt-out recorded for',
             default => null,
         };
-        $owner = $session->campaign?->user_id ? User::query()->find($session->campaign->user_id) : null;
+        $owner = User::query()->find($session->ownerId());
         if ($title === null || ! $owner) {
             return;
         }
@@ -56,7 +56,7 @@ class VoiceFollowUpService
             return;
         }
 
-        $owner = $session->campaign?->user_id ? User::query()->find($session->campaign->user_id) : null;
+        $owner = User::query()->find($session->ownerId());
 
         $appointment = VoiceAppointment::query()->where('call_session_id', $session->id)->first();
         if ($appointment) {

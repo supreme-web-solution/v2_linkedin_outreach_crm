@@ -1,9 +1,15 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
+import AddPeopleDialog from '@/components/ai-calling/AddPeopleDialog.vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
+import ConsentFields from '@/components/ai-calling/ConsentFields.vue';
 import HeroPanel from '@/components/ai-calling/HeroPanel.vue';
+import LeadPicker from '@/components/ai-calling/LeadPicker.vue';
+import type { LeadChoice } from '@/components/ai-calling/LeadPicker.vue';
 import StatusPill from '@/components/ai-calling/StatusPill.vue';
+import TestCallDialog from '@/components/ai-calling/TestCallDialog.vue';
+import SearchableSelect from '@/components/crm/SearchableSelect.vue';
 import AppSelect from '@/components/ui/AppSelect.vue';
 import { Button } from '@/components/ui/button';
 import { voiceAvatar, voicePersona } from '@/lib/voiceAgents';
@@ -12,9 +18,9 @@ import {
     Check,
     ChevronDown,
     Clock,
-    FileUp,
     Megaphone,
     Pause,
+    PhoneCall,
     Play,
     Plus,
     Repeat,
@@ -22,7 +28,7 @@ import {
     Square,
     Star,
     Ticket,
-    Upload,
+    UserPlus,
     X,
 } from '@lucide/vue';
 
@@ -41,6 +47,7 @@ interface Campaign {
     name: string;
     status: string;
     objective: string;
+    phone_number_id: number | null;
     agent: { id: number; name: string; template?: string } | null;
     contacts_total: number;
     contacts_pending: number;
@@ -64,18 +71,26 @@ const props = defineProps<{
     numbers: { id: number; e164: string; label: string | null }[];
     defaults: Record<string, any>;
     timezone: string;
+    timezones: { value: string; label: string; sublabel: string }[];
 }>();
 
 const ready = computed(
     () => props.agents.length > 0 && props.numbers.length > 0,
 );
 const showForm = ref(props.campaigns.length === 0);
+/** The saved time zone if there is one, otherwise the one this computer is in. */
+const startingZone =
+    [
+        props.timezone === 'UTC' ? '' : props.timezone,
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ].find((zone) => props.timezones.some((t) => t.value === zone)) ?? 'UTC';
+
 const form = useForm({
     name: '',
     agent_id: props.agents[0]?.id ?? '',
     phone_number_id: props.numbers[0]?.id ?? '',
     objective: 'lead_qualification',
-    timezone: props.timezone,
+    timezone: startingZone,
     calling_hours_start: props.defaults.calling_hours_start as string,
     calling_hours_end: props.defaults.calling_hours_end as string,
     calling_days: [...(props.defaults.calling_days as number[])],
@@ -84,7 +99,13 @@ const form = useForm({
     max_attempts: props.defaults.max_attempts as number,
     retry_interval_minutes: props.defaults.retry_interval_minutes as number,
     max_call_seconds: props.defaults.max_call_seconds as number,
+    lists: [] as LeadChoice[],
+    consent_status: '',
+    consent_evidence: '',
+    consent_confirmed: false,
 });
+// Remounts the list picker after a campaign is created.
+const round = ref(0);
 const moreOpen = ref(false);
 
 const objectives = [
@@ -127,7 +148,14 @@ function submit() {
         preserveScroll: true,
         onSuccess: () => {
             showForm.value = false;
-            form.reset('name');
+            form.reset(
+                'name',
+                'lists',
+                'consent_status',
+                'consent_evidence',
+                'consent_confirmed',
+            );
+            round.value++;
         },
         onError: (errors) => {
             moreOpen.value =
@@ -136,27 +164,26 @@ function submit() {
     });
 }
 
-const importing = ref<number | null>(null);
-const csvHeader =
-    'name,phone,company,job_title,country,timezone,consent_status,consent_source,consent_evidence\n';
-const csv = ref(csvHeader);
-const fileName = ref('');
+const addingTo = ref<Campaign | null>(null);
+// Separate from the campaign, so the window keeps its contents while it closes.
+const addOpen = ref(false);
 
-function importCsv(c: Campaign) {
-    router.post(
-        `/ai-calling/campaigns/${c.id}/contacts`,
-        { csv: csv.value },
-        { preserveScroll: true, onSuccess: () => (importing.value = null) },
-    );
+function addPeople(c: Campaign) {
+    addingTo.value = c;
+    addOpen.value = true;
 }
 
-function readFile(e: Event) {
-    const f = (e.target as HTMLInputElement).files?.[0];
+const testOpen = ref(false);
+const testWith = ref<{ agentId?: number; numberId?: number }>({});
+const canTest = (c: Campaign) =>
+    props.agents.some((a) => a.id === c.agent?.id) && props.numbers.length > 0;
 
-    if (f) {
-        fileName.value = f.name;
-        f.text().then((t) => (csv.value = t));
-    }
+function testCall(c?: Campaign) {
+    testWith.value = {
+        agentId: c?.agent?.id,
+        numberId: c?.phone_number_id ?? undefined,
+    };
+    testOpen.value = true;
 }
 
 function act(c: Campaign, action: 'start' | 'pause' | 'resume' | 'stop') {
@@ -191,7 +218,7 @@ const progress = (c: Campaign) =>
         : 0;
 
 const tiles = (c: Campaign) => [
-    { label: 'Contacts', value: c.contacts_total },
+    { label: 'People', value: c.contacts_total },
     { label: 'Waiting', value: c.contacts_pending },
     { label: 'Excluded', value: c.contacts_excluded },
     { label: 'Calls', value: c.calls_total },
@@ -216,14 +243,19 @@ const chip = (active: boolean) => [
             <h1 class="flex items-center gap-2 text-2xl font-semibold">
                 <Megaphone class="size-6" /> Campaigns
             </h1>
-            <Button
-                v-if="ready && campaigns.length"
-                :variant="showForm ? 'outline' : 'default'"
-                @click="showForm = !showForm"
-            >
-                <component :is="showForm ? X : Plus" class="size-4" />
-                {{ showForm ? 'Close' : 'New campaign' }}
-            </Button>
+            <div v-if="ready" class="flex flex-wrap justify-end gap-2">
+                <Button variant="outline" @click="testCall()">
+                    <PhoneCall class="size-4" /> Test call
+                </Button>
+                <Button
+                    v-if="campaigns.length"
+                    :variant="showForm ? 'outline' : 'default'"
+                    @click="showForm = !showForm"
+                >
+                    <component :is="showForm ? X : Plus" class="size-4" />
+                    {{ showForm ? 'Close' : 'New campaign' }}
+                </Button>
+            </div>
         </div>
         <AiCallingTabs />
 
@@ -363,6 +395,23 @@ const chip = (active: boolean) => [
             </section>
 
             <section class="space-y-4 rounded-2xl border bg-card p-5 shadow-sm">
+                <div>
+                    <h2 class="text-lg font-semibold">Who should it call?</h2>
+                    <p class="text-sm text-muted-foreground">
+                        Pick lead lists, or single people. You can also add
+                        people or upload a file later.
+                    </p>
+                </div>
+                <LeadPicker :key="round" v-model="form.lists" />
+                <ConsentFields
+                    v-if="form.lists.length"
+                    v-model:status="form.consent_status"
+                    v-model:evidence="form.consent_evidence"
+                    v-model:confirmed="form.consent_confirmed"
+                />
+            </section>
+
+            <section class="space-y-4 rounded-2xl border bg-card p-5 shadow-sm">
                 <h2 class="text-lg font-semibold">When can it call?</h2>
                 <div class="flex flex-wrap gap-2">
                     <button
@@ -400,10 +449,10 @@ const chip = (active: boolean) => [
                 </p>
             </section>
 
-            <div class="overflow-hidden rounded-2xl border bg-card shadow-sm">
+            <div class="rounded-2xl border bg-card shadow-sm">
                 <button
                     type="button"
-                    class="flex w-full items-center gap-3 p-4 text-left hover:bg-muted/50"
+                    class="flex w-full items-center gap-3 rounded-2xl p-4 text-left hover:bg-muted/50"
                     :aria-expanded="moreOpen"
                     @click="moreOpen = !moreOpen"
                 >
@@ -474,12 +523,19 @@ const chip = (active: boolean) => [
                             :class="field"
                             class="mt-1.5 font-normal"
                     /></label>
-                    <label class="text-sm font-medium"
-                        >Time zone if unknown<input
-                            v-model="form.timezone"
-                            :class="field"
-                            class="mt-1.5 font-normal"
-                    /></label>
+                    <div class="text-sm font-medium">
+                        Time zone if unknown
+                        <SearchableSelect
+                            :model-value="form.timezone"
+                            :options="timezones"
+                            placeholder="Choose a time zone"
+                            search-placeholder="Search a city or region"
+                            class="z-10! mt-1.5 font-normal"
+                            @update:model-value="
+                                (zone) => (form.timezone = String(zone))
+                            "
+                        />
+                    </div>
                 </div>
             </div>
 
@@ -503,7 +559,7 @@ const chip = (active: boolean) => [
         <HeroPanel
             v-if="!campaigns.length && !showForm && ready"
             title="Launch your first campaign"
-            text="Pick a caller, add people who agreed to be called, and start."
+            text="Pick a caller, choose who to call from your leads, and start."
         >
             <template #actions>
                 <Button @click="showForm = true"
@@ -571,16 +627,22 @@ const chip = (active: boolean) => [
                                 ><Pause class="size-4" /> Pause</Button
                             >
                             <Button
+                                v-if="c.status !== 'stopped'"
                                 size="sm"
                                 :variant="
                                     c.contacts_total ? 'outline' : 'default'
                                 "
-                                :aria-expanded="importing === c.id"
-                                @click="
-                                    importing = importing === c.id ? null : c.id
-                                "
+                                @click="addPeople(c)"
                             >
-                                <Upload class="size-4" /> Add contacts
+                                <UserPlus class="size-4" /> Add people
+                            </Button>
+                            <Button
+                                v-if="canTest(c) && c.status !== 'stopped'"
+                                size="sm"
+                                variant="outline"
+                                @click="testCall(c)"
+                            >
+                                <PhoneCall class="size-4" /> Test call
                             </Button>
                             <Button
                                 v-if="
@@ -634,50 +696,17 @@ const chip = (active: boolean) => [
                             </div>
                         </div>
                     </div>
-
-                    <div
-                        v-if="importing === c.id"
-                        class="relative mt-4 space-y-3 border-t pt-4"
-                    >
-                        <p class="text-sm text-muted-foreground">
-                            Only people marked
-                            <code class="rounded bg-muted px-1">opted_in</code>
-                            or
-                            <code class="rounded bg-muted px-1"
-                                >callback_requested</code
-                            >
-                            <strong>with</strong> a consent note are called.
-                            Phone numbers need a country code.
-                        </p>
-                        <label
-                            class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition focus-within:border-primary hover:border-primary hover:bg-primary/5"
-                        >
-                            <FileUp class="size-6 text-primary" />
-                            <span class="text-sm font-medium">{{
-                                fileName || 'Choose a CSV file'
-                            }}</span>
-                            <input
-                                type="file"
-                                accept=".csv,text/csv"
-                                class="sr-only"
-                                @change="readFile"
-                            />
-                        </label>
-                        <textarea
-                            v-model="csv"
-                            rows="5"
-                            aria-label="Contacts as CSV"
-                            class="w-full rounded-lg border bg-background p-3 font-mono text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                        />
-                        <Button
-                            size="sm"
-                            :disabled="csv.trim() === csvHeader.trim()"
-                            @click="importCsv(c)"
-                            >Import contacts</Button
-                        >
-                    </div>
                 </article>
             </div>
         </section>
+
+        <AddPeopleDialog v-model:open="addOpen" :campaign="addingTo" />
+        <TestCallDialog
+            v-model:open="testOpen"
+            :agents="agents"
+            :numbers="numbers"
+            :agent-id="testWith.agentId"
+            :number-id="testWith.numberId"
+        />
     </div>
 </template>

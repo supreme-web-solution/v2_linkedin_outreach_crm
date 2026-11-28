@@ -8,6 +8,7 @@ use App\Models\VoiceAppointment;
 use App\Models\VoiceCallSession;
 use App\Models\VoiceCampaignContact;
 use App\Models\VoiceConsentEvent;
+use App\Models\VoiceContact;
 use App\Models\VoiceSetting;
 use App\Models\VoiceSuppression;
 use Illuminate\Support\Carbon;
@@ -129,7 +130,7 @@ class VoiceOutcomeService
 
         $org = (int) $session->organization_id;
         app(VoiceAudit::class)->system($org, 'low_balance', 'AI Calling credits are low ('.round($after, 2).' left). Calls pause at zero.', null, null, ['balance' => round($after, 2)], 'warning');
-        $owner = User::query()->find($session->campaign?->user_id);
+        $owner = User::query()->find($session->ownerId());
         if ($owner) {
             app(VoiceTracking::class)->notify($owner, $org, 'AI Calling credits are low: '.round($after).' left', ['href' => '/ai-calling/credits']);
         }
@@ -237,13 +238,24 @@ class VoiceOutcomeService
         $contact = $session->contact;
         $campaign = $session->campaign;
         $outcome = (string) $session->outcome;
+        if ($session->isTest() && in_array($outcome, ['opted_out', 'wrong_number'], true)) {
+            // Campaigns must never call this number. Another test call may, so testing an opt-out does not lock you out.
+            VoiceSuppression::query()->firstOrCreate(
+                ['organization_id' => $session->organization_id, 'phone_e164' => $session->to_number],
+                ['reason' => $outcome, 'source' => 'ai_test_call', 'call_session_id' => $session->id],
+            );
+            VoiceContact::query()->where('organization_id', $session->organization_id)->where('phone_e164', $session->to_number)
+                ->update(['do_not_call' => true, 'consent_status' => 'revoked']);
+
+            return;
+        }
         if (! $cc || ! $outcome) {
             return;
         }
 
         if (in_array($outcome, ['opted_out', 'wrong_number'], true)) {
             app(VoiceAudit::class)->forSession($session, $outcome === 'opted_out' ? 'opt_out_recorded' : 'wrong_number_recorded', ($outcome === 'opted_out' ? 'Opt-out recorded and number suppressed: ' : 'Wrong number suppressed: ').$session->to_number, [], 'warning');
-            VoiceSuppression::query()->firstOrCreate(
+            VoiceSuppression::query()->updateOrCreate(
                 ['organization_id' => $session->organization_id, 'phone_e164' => $session->to_number],
                 ['reason' => $outcome, 'source' => 'ai_call', 'call_session_id' => $session->id],
             );

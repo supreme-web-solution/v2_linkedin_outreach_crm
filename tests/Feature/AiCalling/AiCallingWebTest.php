@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Models\V2Organization;
 use App\Models\V2OrganizationUser;
 use App\Models\VoiceAgent;
+use App\Models\VoiceCampaign;
 use App\V2\Voice\VoiceAgentTemplates;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -87,6 +88,66 @@ class AiCallingWebTest extends TestCase
         });
     }
 
+    public function test_editing_a_live_agent_waits_for_publishing(): void
+    {
+        Http::fake([
+            'api.retellai.com/*-retell-llm*' => Http::response(['llm_id' => 'llm_1']),
+            'api.retellai.com/*-agent*' => Http::response(['agent_id' => 'agent_1']),
+            'api.retellai.com/list-voices' => Http::response([]),
+        ]);
+        $settings = [
+            'template' => 'lead_qualifier', 'name' => 'Sarah', 'business_name' => 'ABC Digital',
+            'personality' => 'friendly', 'speaking_speed' => 'normal',
+            'knowledge' => ['services' => 'SEO', 'pricing' => ''], 'qualification_questions' => ['What do you need?'],
+        ];
+        $this->actingAs($this->user)->post('/ai-calling/agents', $settings)->assertSessionHasNoErrors();
+        $agent = VoiceAgent::query()->firstOrFail();
+        $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish")->assertSessionHas('success');
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.0.unpublished_changes', false));
+
+        $this->actingAs($this->user)->put("/ai-calling/agents/{$agent->id}", ['name' => 'Sara', 'opening_line' => '', 'objective' => ''] + $settings)
+            ->assertSessionHasNoErrors()->assertSessionHas('success');
+
+        $agent->refresh();
+        $this->assertSame('Sara', $agent->name);
+        $this->assertSame(VoiceAgentTemplates::get('lead_qualifier')['objective'], $agent->objective);
+        $this->assertSame(VoiceAgentTemplates::get('lead_qualifier')['opening_line'], $agent->opening_line);
+        $this->assertSame(1, $agent->version);
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.0.unpublished_changes', true));
+
+        $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish");
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.0.unpublished_changes', false));
+    }
+
+    public function test_agent_can_be_deleted_once_no_campaign_needs_it(): void
+    {
+        $orgId = $this->user->current_organization_id;
+        $agent = VoiceAgent::query()->create(['user_id' => $this->user->id, 'organization_id' => $orgId, 'name' => 'Sarah', 'business_name' => 'ABC', 'status' => 'published']);
+        $campaign = VoiceCampaign::query()->create(['user_id' => $this->user->id, 'organization_id' => $orgId, 'agent_id' => $agent->id, 'name' => 'Autumn', 'status' => 'paused']);
+
+        $this->actingAs($this->user)->delete("/ai-calling/agents/{$agent->id}")->assertSessionHas('error');
+        $this->assertSame('published', $agent->refresh()->status);
+
+        $campaign->forceFill(['status' => 'stopped'])->save();
+        $this->actingAs($this->user)->delete("/ai-calling/agents/{$agent->id}")->assertSessionHas('success');
+
+        // Gone from the app, while the finished campaign survives and still names it.
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->has('agents', 0));
+        $this->actingAs($this->user)->get('/ai-calling/campaigns')->assertInertia(fn ($p) => $p->has('agents', 0)->where('campaigns.0.agent.name', 'Sarah'));
+        $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish")->assertNotFound();
+        $this->actingAs($this->user)->delete("/ai-calling/agents/{$agent->id}")->assertNotFound();
+        $this->actingAs($this->user)->post('/ai-calling/campaigns', ['agent_id' => $agent->id])->assertSessionHasErrors('agent_id');
+    }
+
+    public function test_campaign_page_lists_time_zones_to_pick_from(): void
+    {
+        $this->actingAs($this->user)->get('/ai-calling/campaigns')->assertInertia(fn ($p) => $p->where(
+            'timezones',
+            fn ($zones) => collect($zones)->contains(fn ($z) => $z['value'] === 'Africa/Lagos' && $z['label'] === 'Lagos (GMT+01:00)' && $z['sublabel'] === 'Africa')
+                && collect($zones)->contains('value', 'UTC'),
+        ));
+    }
+
     public function test_cannot_start_campaign_without_contacts_and_cannot_touch_other_org(): void
     {
         $other = User::factory()->create();
@@ -94,5 +155,6 @@ class AiCallingWebTest extends TestCase
         $agent = VoiceAgent::query()->create(['user_id' => $other->id, 'organization_id' => $otherOrg->id, 'name' => 'Z', 'business_name' => 'Z']);
 
         $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish")->assertNotFound();
+        $this->actingAs($this->user)->delete("/ai-calling/agents/{$agent->id}")->assertNotFound();
     }
 }
