@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Web;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\V2\Services\BookingPageSeoService;
+use App\V2\Services\CalendarBookingFailed;
 use App\V2\Services\CallCalendarService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -100,6 +101,10 @@ class CallBookingWebController extends Controller
             );
         } catch (\InvalidArgumentException $e) {
             return back()->with('error', $e->getMessage());
+        } catch (CalendarBookingFailed $e) {
+            report($e);
+
+            return back()->with('error', 'We could not book your call just now, so nothing is booked. Please try again in a few minutes.');
         } catch (\Throwable $e) {
             report($e);
 

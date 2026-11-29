@@ -1106,6 +1106,10 @@ watch(showUpcomingModal, (open) => {
                                     <input v-model.number="settingsForm.booking_days_ahead" type="number" min="1" max="30" class="rounded-lg border border-border bg-background px-3 py-2" />
                                 </label>
                             </div>
+                            <p v-if="settings.calendar_timezone" class="text-xs text-muted-foreground">
+                                Hours are in {{ settings.calendar_timezone }} time.
+                                <Link href="/settings/profile" class="font-medium text-primary underline">Change time zone</Link>
+                            </p>
 
                             <ToggleField
                                 v-model="settingsForm.use_unipile_calendar"

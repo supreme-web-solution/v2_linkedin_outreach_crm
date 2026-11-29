@@ -56,7 +56,8 @@ class CalendarWebController extends Controller
                 $user,
                 $type,
                 $id,
-                Carbon::parse($data['start'])
+                // The browser sends its own zone; times are stored in the app's.
+                Carbon::parse($data['start'])->setTimezone(config('app.timezone'))
             );
 
             return response()->json([

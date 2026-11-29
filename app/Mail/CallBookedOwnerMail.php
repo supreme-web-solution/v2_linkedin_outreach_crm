@@ -4,6 +4,7 @@ namespace App\Mail;
 
 use App\Models\User;
 use App\Models\V2Call;
+use App\V2\Services\CallOrchestrationService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -33,7 +34,7 @@ class CallBookedOwnerMail extends Mailable
 
     public function content(): Content
     {
-        $timezone = config('app.timezone', 'UTC');
+        $timezone = app(CallOrchestrationService::class)->timezoneFor($this->owner);
         $scheduledAt = $this->call->scheduled_call_at?->timezone($timezone);
 
         return new Content(

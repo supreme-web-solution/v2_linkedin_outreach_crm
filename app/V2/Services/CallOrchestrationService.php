@@ -49,7 +49,32 @@ class CallOrchestrationService
     {
         $stored = is_array($user->call_settings) ? $user->call_settings : [];
 
-        return array_merge($this->defaultSettings(), $stored);
+        return array_merge($this->defaultSettings(), $stored, [
+            'calendar_timezone' => $this->bookingTimezone($user, (string) ($stored['calendar_timezone'] ?? '')),
+        ]);
+    }
+
+    /** The zone this person's booking hours are in, and their meeting times are written in. */
+    public function timezoneFor(User $user): string
+    {
+        return (string) $this->settingsFor($user)['calendar_timezone'];
+    }
+
+    /**
+     * A zone chosen for the calendar, otherwise the person's own. "UTC" on its own was the
+     * built-in default, saved along with other settings, so a profile time zone counts for more.
+     */
+    private function bookingTimezone(User $user, string $chosen): string
+    {
+        $known = timezone_identifiers_list(\DateTimeZone::ALL_WITH_BC);
+
+        foreach ([$chosen === 'UTC' ? '' : $chosen, (string) $user->timezone, $chosen] as $zone) {
+            if (in_array($zone, $known, true)) {
+                return $zone;
+            }
+        }
+
+        return (string) config('app.timezone', 'UTC');
     }
 
     /**
@@ -316,7 +341,11 @@ class CallOrchestrationService
      */
     public function saveSettings(User $user, array $settings): User
     {
-        $merged = array_merge($this->settingsFor($user), Arr::only($settings, [
+        // The time zone is saved only if it was chosen, so a later profile change still applies.
+        $stored = is_array($user->call_settings) ? $user->call_settings : [];
+        $base = array_merge(Arr::except($this->settingsFor($user), 'calendar_timezone'), Arr::only($stored, 'calendar_timezone'));
+
+        $merged = array_merge($base, Arr::only($settings, [
             'calendar_url',
             'booking_message',
             'auto_send_suggestions',
@@ -1290,7 +1319,7 @@ class CallOrchestrationService
         $host = User::query()->find($call->user_id);
         $hostName = trim((string) ($host?->name ?? '')) ?: 'your host';
         $prospectName = trim((string) ($call->prospect_name ?? '')) ?: 'there';
-        $timezone = config('app.timezone', 'UTC');
+        $timezone = $host ? $this->timezoneFor($host) : config('app.timezone', 'UTC');
         $scheduledLabel = $call->scheduled_call_at
             ? $call->scheduled_call_at->timezone($timezone)->format('l, F j, Y \a\t g:i A T')
             : null;

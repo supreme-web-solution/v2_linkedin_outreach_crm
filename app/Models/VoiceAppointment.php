@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\StoresDatesInAppTimezone;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class VoiceAppointment extends Model
 {
+    use StoresDatesInAppTimezone;
+
     protected $guarded = [];
 
     protected function casts(): array

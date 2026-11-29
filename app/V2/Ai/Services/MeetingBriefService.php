@@ -50,7 +50,8 @@ class MeetingBriefService
         }
 
         if ($call->scheduled_call_at) {
-            $briefLines[] = '• When: '.$call->scheduled_call_at->toDayDateTimeString();
+            $zone = $this->calls->timezoneFor($user);
+            $briefLines[] = '• When: '.$call->scheduled_call_at->copy()->setTimezone($zone)->toDayDateTimeString().' ('.$zone.')';
         }
 
         if (! empty($meta['meeting_url'])) {

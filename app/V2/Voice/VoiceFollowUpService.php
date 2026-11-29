@@ -6,6 +6,7 @@ use App\Mail\VoiceFollowUpMail;
 use App\Models\User;
 use App\Models\VoiceAppointment;
 use App\Models\VoiceCallSession;
+use App\V2\Services\CallOrchestrationService;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
@@ -56,11 +57,14 @@ class VoiceFollowUpService
         $declined = in_array($outcome, ['', 'opted_out', 'wrong_number', 'not_interested', 'no_answer', 'voicemail', 'failed', 'completed'], true);
         $appointment = $declined ? null : VoiceAppointment::query()->where('call_session_id', $session->id)->first();
         if ($appointment && $appointment->status === 'confirmed' && $appointment->prospect_email) {
+            $owner = User::query()->find($session->ownerId());
+            $zone = $owner ? app(CallOrchestrationService::class)->timezoneFor($owner) : (string) config('app.timezone');
+            $when = $appointment->starts_at->setTimezone($zone)->format('l, F j \a\t g:i A T');
             $this->once($session, 'confirmation_email', fn () => Mail::to($appointment->prospect_email)->send(new VoiceFollowUpMail(
                 'Your appointment is confirmed',
                 'Hi '.($appointment->prospect_name ?: 'there').',',
                 array_values(array_filter([
-                    'Thanks for speaking with us. Your appointment is booked for '.$appointment->starts_at->format('l, F j \a\t g:i A T').'.',
+                    'Thanks for speaking with us. Your appointment is booked for '.$when.'.',
                     $appointment->meeting_url ? 'Join link: '.$appointment->meeting_url : 'A calendar invitation will arrive separately.',
                     'If you need to change the time, just reply to this email.',
                 ])),

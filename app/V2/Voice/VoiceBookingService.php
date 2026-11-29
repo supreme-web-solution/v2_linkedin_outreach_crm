@@ -6,7 +6,9 @@ use App\Models\User;
 use App\Models\V2Call;
 use App\Models\VoiceAppointment;
 use App\Models\VoiceCallSession;
+use App\V2\Services\CalendarBookingFailed;
 use App\V2\Services\CallCalendarService;
+use App\V2\Services\CallOrchestrationService;
 use Carbon\Carbon;
 use Throwable;
 
@@ -52,7 +54,7 @@ class VoiceBookingService
             'slots' => $out,
             'message' => $out === []
                 ? 'No free times were found. Tell the person the team will email them times.'
-                : 'Offer these times. When the person picks one, call book_appointment with its exact start value.',
+                : 'Offer these times, saying they are '.app(CallOrchestrationService::class)->timezoneFor($owner).' time. When the person picks one, call book_appointment with its exact start value.',
         ];
     }
 
@@ -69,7 +71,7 @@ class VoiceBookingService
         // Already booked on this call: report it instead of double-booking.
         $existing = VoiceAppointment::query()->where('call_session_id', $session->id)->first();
         if ($existing) {
-            return $this->result($existing);
+            return $this->result($existing, $owner);
         }
 
         try {
@@ -101,6 +103,10 @@ class VoiceBookingService
             ]);
 
             $call = $this->calendar->bookCallAt($call, $owner, $start, 'ai_call', $email);
+        } catch (CalendarBookingFailed $e) {
+            report($e);
+            // Still recorded below, unconfirmed, so the owner sees the time that was asked for.
+            $call = $call->fresh();
         } catch (Throwable $e) {
             report($e);
 
@@ -122,16 +128,16 @@ class VoiceBookingService
             'meeting_url' => $meta['meeting_url'] ?? null,
         ]);
 
-        return $this->result($appointment, $slot['label'] ?? null);
+        return $this->result($appointment, $owner, $slot['label'] ?? null);
     }
 
     /** @return array{booked: bool, message: string, when?: string} */
-    private function result(VoiceAppointment $a, ?string $label = null): array
+    private function result(VoiceAppointment $a, User $owner, ?string $label = null): array
     {
         if ($a->status === 'confirmed') {
             return [
                 'booked' => true,
-                'when' => $label ?? $a->starts_at->format('D, M j g:i A T'),
+                'when' => $label ?? $a->starts_at->setTimezone(app(CallOrchestrationService::class)->timezoneFor($owner))->format('D, M j g:i A T'),
                 'message' => 'The appointment is confirmed on the calendar. You may tell the person it is booked and that an invite will be emailed.',
             ];
         }

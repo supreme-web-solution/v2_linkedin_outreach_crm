@@ -35,7 +35,8 @@ const props = defineProps<{
         launch_error_user?: string | null;
         calendar_html_link?: string | null;
         meeting_url?: string | null;
-        calendar_sync_error?: string | null;
+        calendar_sync_error?: boolean;
+        requested_call_at?: string | null;
         ready_to_send: boolean;
         reminders: Array<{ id: number; message: string; send_at: string; status: string }>;
     };
@@ -81,9 +82,25 @@ const sending = ref(false);
 const analyzing = ref(false);
 const messageScroll = ref<HTMLElement | null>(null);
 
+/** A saved time as this computer's clock shows it, in the form a date and time box takes. */
+function toLocalInput(at: string | null) {
+    if (!at) {
+        return '';
+    }
+
+    const d = new Date(at);
+
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+/** A time the calendar turned down stays in the box, ready to be saved again. */
+const boxTime = computed(() =>
+    props.call.status !== 'booked' && props.call.requested_call_at ? props.call.requested_call_at : props.call.scheduled_call_at,
+);
+
 const editForm = useForm({
     pending_message: props.call.pending_message ?? '',
-    scheduled_call_at: props.call.scheduled_call_at ? props.call.scheduled_call_at.slice(0, 16) : '',
+    scheduled_call_at: toLocalInput(boxTime.value),
     prospect_name: props.call.prospect_name ?? '',
 });
 
@@ -170,12 +187,9 @@ watch(
     },
 );
 
-watch(
-    () => props.call.scheduled_call_at,
-    (value) => {
-        editForm.scheduled_call_at = value ? value.slice(0, 16) : '';
-    },
-);
+watch(boxTime, (value) => {
+    editForm.scheduled_call_at = toLocalInput(value);
+});
 
 function scrollToBottom() {
     nextTick(() => {
@@ -226,7 +240,13 @@ function dismissSuggestion() {
 }
 
 function saveEdits() {
-    editForm.put(`/calls/${props.call.id}`, { preserveScroll: true });
+    // Sent with its zone, so the server does not read this computer's time as its own.
+    editForm
+        .transform((data) => ({
+            ...data,
+            scheduled_call_at: data.scheduled_call_at ? new Date(data.scheduled_call_at).toISOString() : '',
+        }))
+        .put(`/calls/${props.call.id}`, { preserveScroll: true });
 }
 
 function setStatus(status: string) {
@@ -552,9 +572,11 @@ const stageLabel: Record<string, string> = {
                             <a :href="call.calendar_html_link" target="_blank" rel="noopener" class="block truncate font-medium text-green-700 underline dark:text-green-300">Open in calendar</a>
                         </div>
                         <p v-else-if="call.calendar_sync_error" class="rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] text-red-800 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-200">
-                            Calendar sync failed — call is still booked.
+                            <template v-if="call.status === 'booked'">Your calendar could not be updated. The call is still booked.</template>
+                            <template v-else-if="call.requested_call_at">Not booked. Your calendar did not accept {{ formatTime(call.requested_call_at) }}. Confirm the time, then save it here.</template>
+                            <template v-else>Your calendar could not be updated.</template>
                         </p>
-                        <div class="grid gap-2 sm:grid-cols-2">
+                        <div class="grid gap-2">
                             <label class="grid gap-0.5 text-sm">
                                 <span class="text-[11px] font-medium text-muted-foreground">Prospect name</span>
                                 <input v-model="editForm.prospect_name" type="text" class="rounded-lg border border-border bg-background px-2 py-1.5 text-sm" />

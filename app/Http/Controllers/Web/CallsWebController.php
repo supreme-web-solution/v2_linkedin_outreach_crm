@@ -556,6 +556,10 @@ class CallsWebController extends Controller
             $this->orchestration->scheduleCallReminders($call->fresh(), $user);
         }
 
+        if (!empty($data['scheduled_call_at']) && filled($call->fresh()->meta['calendar_sync_error'] ?? null)) {
+            return back()->with('error', 'Call saved, but your calendar could not be updated. Check your calendar connection.');
+        }
+
         return back()->with('success', !empty($data['scheduled_call_at'])
             ? 'Call updated — calendar event and reminders synced.'
             : 'Call updated.');
@@ -656,7 +660,9 @@ class CallsWebController extends Controller
             'launch_error_user' => OutreachUserErrorMapper::userMessageForCall(is_array($call->meta) ? $call->meta : null),
             'calendar_html_link' => Arr::get(is_array($call->meta) ? $call->meta : [], 'calendar_html_link'),
             'meeting_url' => Arr::get(is_array($call->meta) ? $call->meta : [], 'meeting_url'),
-            'calendar_sync_error' => Arr::get(is_array($call->meta) ? $call->meta : [], 'calendar_sync_error'),
+            // The reason is for our logs, not the customer.
+            'calendar_sync_error' => filled(Arr::get(is_array($call->meta) ? $call->meta : [], 'calendar_sync_error')),
+            'requested_call_at' => Arr::get(is_array($call->meta) ? $call->meta : [], 'requested_call_at'),
             'ready_to_send' => $call->pending_message
                 && (!$call->scheduled_send_at || $call->scheduled_send_at->isPast()),
             'batch_id' => Arr::get(is_array($call->meta) ? $call->meta : [], 'batch_id'),

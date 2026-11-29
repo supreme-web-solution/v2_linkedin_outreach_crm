@@ -19,6 +19,9 @@ use Illuminate\Support\Str;
 
 class CallCalendarService
 {
+    /** Bookings made by someone else, who is relying on an invitation arriving. */
+    private const NEEDS_INVITE = ['ai_call', 'public_booking'];
+
     public function __construct(private readonly UnipileProvider $unipile)
     {
     }
@@ -241,7 +244,7 @@ class CallCalendarService
             return [];
         }
 
-        $timezone = (string) ($settings['calendar_timezone'] ?? $user->timezone ?? config('app.timezone', 'UTC'));
+        $timezone = (string) $settings['calendar_timezone'];
         $durationMinutes = max(15, min(240, (int) ($settings['call_duration_minutes'] ?? 30)));
         $daysAhead = max(1, min(30, (int) ($settings['booking_days_ahead'] ?? 14)));
         $hourStart = max(0, min(23, (int) ($settings['booking_hours_start'] ?? 9)));
@@ -287,7 +290,9 @@ class CallCalendarService
     }
 
     /**
-     * Book a call from the public page or inbound webhook.
+     * Book a call from the public page, an AI call or an inbound webhook.
+     *
+     * @throws CalendarBookingFailed when someone else is booking and the calendar does not accept it
      */
     public function bookCallAt(V2Call $call, User $user, Carbon $start, ?string $source = 'app', ?string $prospectEmail = null): V2Call
     {
@@ -296,10 +301,6 @@ class CallCalendarService
         }
 
         $settings = app(CallOrchestrationService::class)->settingsFor($user);
-        $durationMinutes = max(15, min(240, (int) ($settings['call_duration_minutes'] ?? 30)));
-        $timezone = (string) ($settings['calendar_timezone'] ?? config('app.timezone', 'UTC'));
-        $start = $start->copy()->timezone($timezone);
-
         if ($source === 'public_booking') {
             $allowed = collect($this->availableSlotsForUser($user))
                 ->first(fn (array $slot) => Carbon::parse($slot['start'])->equalTo($start));
@@ -311,16 +312,21 @@ class CallCalendarService
         $meta = is_array($call->meta) ? $call->meta : [];
         $meta['booked_via'] = $source;
         $meta['booked_at'] = now()->toIso8601String();
+        unset($meta['requested_call_at']);
 
         if ($prospectEmail !== null && trim($prospectEmail) !== '') {
             $meta['prospect_email'] = trim($prospectEmail);
         }
 
-        $call->forceFill([
-            'scheduled_call_at' => $start,
-            'status' => 'booked',
-            'meta' => $meta,
-        ])->save();
+        $previous = $call->scheduled_call_at;
+        $call->forceFill(['scheduled_call_at' => $start, 'meta' => $meta]);
+
+        // Nothing counts as booked, and nobody is told it is, until the invitation exists.
+        if (in_array($source, self::NEEDS_INVITE, true) && ($settings['use_unipile_calendar'] ?? true) !== false) {
+            $this->createInviteOrFail($call, $user, $previous);
+        }
+
+        $call->forceFill(['status' => 'booked'])->save();
 
         try {
             app(CallOrchestrationService::class)->scheduleCallReminders($call->fresh(), $user);
@@ -341,6 +347,60 @@ class CallCalendarService
         $this->notifyOwnerByEmail($call->fresh(), $user);
 
         return $call->fresh();
+    }
+
+    /** @throws CalendarBookingFailed after putting the call back as it was */
+    private function createInviteOrFail(V2Call $call, User $user, ?CarbonInterface $previous): void
+    {
+        $call->save();
+
+        try {
+            $event = $this->syncEventForCall($call->fresh(), $user);
+        } catch (\Throwable $e) {
+            report($e);
+            $event = null;
+        }
+        $call->refresh();
+
+        if (filled($event['event_id'] ?? null)) {
+            return;
+        }
+
+        $source = $call->meta['booked_via'] ?? null;
+        $meta = Arr::except(is_array($call->meta) ? $call->meta : [], ['booked_via', 'booked_at']);
+        // Kept so the owner can see what was asked for and confirm it by hand.
+        $meta['requested_call_at'] = $call->scheduled_call_at->toIso8601String();
+        $meta['calendar_sync_error'] ??= 'The calendar did not return an event.';
+        $call->forceFill(['scheduled_call_at' => $previous, 'meta' => $meta])->save();
+
+        // After an AI call the owner hears through that call's own notification.
+        if ($source === 'public_booking') {
+            $this->recordBookingFailedActivity($call, $user);
+        }
+
+        throw new CalendarBookingFailed('The calendar did not accept the booking for call '.$call->id.'.');
+    }
+
+    private function recordBookingFailedActivity(V2Call $call, User $user): void
+    {
+        $organizationId = (int) ($user->current_organization_id ?? $call->organization_id ?? 0);
+        if ($organizationId <= 0) {
+            return;
+        }
+
+        $who = trim((string) ($call->prospect_name ?? '')) ?: 'Someone';
+
+        // They may try several times; one notice an hour is enough.
+        V2UserActivity::query()->where('user_id', $user->id)->where('meta->type', 'call_booking_failed')
+            ->where('meta->call_id', $call->id)->where('created_at', '>=', now()->subHour())->exists()
+        || V2UserActivity::query()->create([
+            'user_id' => $user->id,
+            'organization_id' => $organizationId,
+            'module' => 'calls',
+            'stat' => 1,
+            'identifier' => "{$who} tried to book a call, but your calendar did not accept it. Check your calendar connection.",
+            'meta' => ['type' => 'call_booking_failed', 'call_id' => $call->id, 'href' => '/calls/'.$call->id],
+        ]);
     }
 
     /**
@@ -880,8 +940,9 @@ class CallCalendarService
 
         try {
             $response = $this->unipile->listCalendarEvents($resolved['unipile_account_id'], $calendarId, [
-                'start' => $rangeStart->utc()->format('Y-m-d\TH:i:s\Z'),
-                'end' => $rangeEnd->utc()->format('Y-m-d\TH:i:s\Z'),
+                // Copies: converting these in place would move the booking hours into UTC.
+                'start' => $rangeStart->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
+                'end' => $rangeEnd->copy()->utc()->format('Y-m-d\TH:i:s\Z'),
                 'busy' => 'true',
                 'limit' => 100,
             ]);
@@ -1025,7 +1086,7 @@ class CallCalendarService
 
         $prospectName = trim((string) ($call->prospect_name ?? ''));
         $scheduledLabel = $call->scheduled_call_at
-            ? $call->scheduled_call_at->timezone($user->timezone ?? config('app.timezone'))->format('M j, g:i A')
+            ? $call->scheduled_call_at->timezone(app(CallOrchestrationService::class)->timezoneFor($user))->format('M j, g:i A')
             : null;
 
         $identifier = $prospectName !== ''

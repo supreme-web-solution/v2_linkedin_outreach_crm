@@ -24,7 +24,7 @@ class BookingPageSeoService
         $duration = max(15, $durationMinutes);
 
         if ($booked && $scheduledAt !== null) {
-            $when = $scheduledAt->timezone($host->timezone ?? config('app.timezone'))
+            $when = $scheduledAt->copy()->timezone(app(CallOrchestrationService::class)->timezoneFor($host))
                 ->format('l, F j \a\t g:i A T');
 
             $title = "Call confirmed with {$hostName}";
