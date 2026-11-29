@@ -142,6 +142,57 @@ class AiCallingListPagingTest extends TestCase
         $this->actingAs($stranger)->getJson("/ai-calling/history/{$call->id}/transcript")->assertNotFound();
     }
 
+    public function test_a_recording_plays_through_the_app_for_its_own_workspace_only(): void
+    {
+        $url = 'https://recordings.example.test/abc/recording.wav';
+        Http::fake([$url => fn ($r) => $r->hasHeader('Range', 'bytes=0-3')
+            ? Http::response('RIFF', 206, ['Content-Range' => 'bytes 0-3/8', 'Content-Length' => '4'])
+            : Http::response('RIFFWAVE', 200, ['Content-Length' => '8'])]);
+        $call = $this->placedCall(['recording_url' => $url]);
+        $silent = $this->placedCall();
+
+        $page = $this->page('/ai-calling/history')['sessions']['data'];
+        $rows = collect($page)->keyBy('id');
+        $this->assertTrue($rows[$call->id]['has_recording']);
+        $this->assertFalse($rows[$silent->id]['has_recording']);
+        // Where the audio is stored never reaches the browser.
+        $this->assertStringNotContainsString('recordings.example.test', (string) json_encode($page));
+
+        $whole = $this->actingAs($this->user)->get("/ai-calling/history/{$call->id}/recording")->assertOk()
+            ->assertHeader('Content-Type', 'audio/wav')->assertHeader('Accept-Ranges', 'bytes');
+        $this->assertSame('RIFFWAVE', $whole->streamedContent());
+
+        $part = $this->actingAs($this->user)->get("/ai-calling/history/{$call->id}/recording", ['Range' => 'bytes=0-3'])
+            ->assertStatus(206)->assertHeader('Content-Range', 'bytes 0-3/8');
+        $this->assertSame('RIFF', $part->streamedContent());
+
+        $this->actingAs($this->user)->get("/ai-calling/history/{$call->id}/recording?download=1")
+            ->assertHeader('Content-Disposition', "attachment; filename=\"call-{$call->id}.wav\"");
+        $this->actingAs($this->user)->get("/ai-calling/history/{$silent->id}/recording")->assertNotFound();
+
+        [$stranger] = $this->member('Stranger');
+        $this->actingAs($stranger)->get("/ai-calling/history/{$call->id}/recording")->assertNotFound();
+    }
+
+    public function test_an_expired_recording_address_is_looked_up_again(): void
+    {
+        config()->set('ai_calling.retell.api_key', 'key_test');
+        $old = 'https://recordings.example.test/old.wav';
+        $new = 'https://recordings.example.test/new.wav';
+        Http::fake([
+            $old => Http::response('', 403),
+            $new => Http::response('RIFF', 200),
+            '*/v2/get-call/call_1' => Http::response(['recording_url' => $new], 200),
+            '*/v2/get-call/call_2' => Http::response([], 404),
+        ]);
+        $call = $this->placedCall(['recording_url' => $old, 'provider_call_id' => 'call_1']);
+        $gone = $this->placedCall(['recording_url' => $old, 'provider_call_id' => 'call_2']);
+
+        $this->assertSame('RIFF', $this->actingAs($this->user)->get("/ai-calling/history/{$call->id}/recording")->assertOk()->streamedContent());
+        $this->assertSame($new, $call->refresh()->recording_url);
+        $this->actingAs($this->user)->get("/ai-calling/history/{$gone->id}/recording")->assertNotFound();
+    }
+
     public function test_credit_activity_comes_a_page_at_a_time(): void
     {
         for ($i = 0; $i <= AiCallingWebController::PER_PAGE['ledger']; $i++) {

@@ -45,7 +45,7 @@ const props = defineProps<{
     kill_switch: boolean;
     recording_enabled: boolean;
     call_emails: boolean;
-    health: { last_event_at: string | null; needs_attention: number };
+    health: { last_event_at: string | null };
     stats: {
         attempted: number;
         answered: number;
@@ -244,22 +244,6 @@ const statCards = [
                                   ).toLocaleString()
                                 : 'none yet'
                         }}</span
-                    >
-                    <Link
-                        v-if="health.needs_attention > 0"
-                        href="/ai-calling/activity?severity=error"
-                        class="font-medium text-rose-300 underline-offset-2 hover:underline"
-                    >
-                        {{ health.needs_attention }}
-                        {{
-                            health.needs_attention === 1
-                                ? 'error needs'
-                                : 'errors need'
-                        }}
-                        attention
-                    </Link>
-                    <span v-else class="text-emerald-300"
-                        >No errors in the last 7 days</span
                     >
                 </div>
                 <template #actions>

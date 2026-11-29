@@ -3,6 +3,7 @@
 namespace Tests\Feature\AiCalling;
 
 use App\Jobs\V2\PlaceVoiceCallJob;
+use App\Models\AppErrorLog;
 use App\Models\User;
 use App\Models\V2Organization;
 use App\Models\V2OrganizationUser;
@@ -14,6 +15,7 @@ use App\Models\VoiceCampaign;
 use App\Models\VoiceCampaignContact;
 use App\Models\VoiceContact;
 use App\Models\VoicePhoneNumber;
+use App\V2\Voice\VoiceAudit;
 use App\V2\Voice\VoiceComplianceGate;
 use App\V2\Voice\VoiceCredits;
 use App\V2\Voice\VoiceOutcomeService;
@@ -137,16 +139,36 @@ class AiCallingTrackingTest extends TestCase
         $this->assertSame('/ai-calling/history', $bell[0]->meta['href']);
     }
 
+    public function test_failures_reach_the_admin_error_log_and_not_the_customer(): void
+    {
+        Http::fake(['api.retellai.com/*' => Http::response(['message' => 'boom'], 500)]);
+        $agent = VoiceAgent::query()->create(['user_id' => $this->user->id, 'organization_id' => $this->org->id, 'name' => 'S', 'business_name' => 'B']);
+        $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish")->assertSessionHas('error');
+        app(VoiceAudit::class)->system($this->org->id, 'number_connect_failed', 'Setting up +447700900000 failed', null, null, ['error' => 'No credit left'], 'warning');
+        app(VoiceAudit::class)->system($this->org->id, 'test_call_placed', 'Test call placed', null, null, ['user' => 1, 'provider_call_id' => 'call_x'], 'info');
+
+        foreach (['', '?severity=error', '?severity=warning'] as $query) {
+            $logs = collect($this->actingAs($this->user)->get('/ai-calling/activity'.$query)->assertOk()->viewData('page')['props']['logs']['data']);
+            $this->assertEmpty(array_intersect($logs->pluck('action')->all(), ['agent_publish_failed', 'number_connect_failed']), $query);
+        }
+        $placed = collect($this->actingAs($this->user)->get('/ai-calling/activity')->viewData('page')['props']['logs']['data'])->firstWhere('action', 'test_call_placed');
+        $this->assertNull($placed['meta']);
+
+        // The administrator still gets both, from the log line written with each.
+        $titles = AppErrorLog::query()->get()->map(fn ($e) => $e->title.' '.$e->detail)->implode("\n");
+        $this->assertStringContainsString('Publishing S failed', $titles);
+        $this->assertStringContainsString('No credit left', $titles);
+    }
+
     public function test_activity_page_and_dashboard_are_wired_and_tenant_scoped(): void
     {
         $otherOrg = V2Organization::query()->create(['name' => 'Other', 'slug' => 'other-x', 'status' => 'active']);
         VoiceAuditLog::query()->create(['organization_id' => $otherOrg->id, 'action' => 'secret', 'summary' => 'Other org secret', 'actor' => 'system']);
-        VoiceAuditLog::query()->create(['organization_id' => $this->org->id, 'action' => 'mine', 'summary' => 'My event', 'actor' => 'system', 'severity' => 'error']);
+        VoiceAuditLog::query()->create(['organization_id' => $this->org->id, 'action' => 'mine', 'summary' => 'My event', 'actor' => 'system', 'severity' => 'info']);
 
         $res = $this->actingAs($this->user)->get('/ai-calling/activity')->assertOk();
         $json = $res->viewData('page')['props'];
         $this->assertSame(['My event'], collect($json['logs']['data'])->pluck('summary')->all());
-        $this->assertSame(1, $json['attention']);
 
         $this->actingAs($this->user)->get('/ai-calling')->assertOk();
         $this->actingAs($this->user)->get('/dashboard')->assertOk()->assertInertia(fn ($page) => $page->has('aiCalling.calls'));

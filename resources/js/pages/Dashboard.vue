@@ -39,7 +39,6 @@ const props = defineProps<{
         low_credits: boolean;
         unlimited: boolean;
         in_progress: number;
-        needs_attention: number;
     } | null;
     stats: {
         leads: number;
@@ -415,7 +414,6 @@ async function letAiExecute(): Promise<void> {
                     <span v-if="aiCalling.in_progress > 0" class="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700">{{ aiCalling.in_progress }} on a call now</span>
                 </div>
                 <div class="flex items-center gap-3 text-xs">
-                    <span v-if="aiCalling.needs_attention > 0" class="font-medium text-red-600">{{ aiCalling.needs_attention }} need attention</span>
                     <span :class="aiCalling.low_credits ? 'font-medium text-red-600' : 'text-muted-foreground'">{{ aiCalling.unlimited ? 'Unlimited' : aiCalling.credits.toLocaleString() + ' credits' }}</span>
                 </div>
             </div>

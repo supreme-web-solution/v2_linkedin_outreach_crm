@@ -25,6 +25,7 @@ use App\V2\Voice\VoiceCredits;
 use App\V2\Voice\VoiceLeadSource;
 use App\V2\Voice\VoiceNumberService;
 use App\V2\Voice\VoiceProviderInterface;
+use App\V2\Voice\VoiceRecording;
 use App\V2\Voice\VoiceTestCall;
 use App\V2\Voice\VoiceTestCallException;
 use App\V2\Voice\VoiceTracking;
@@ -43,6 +44,7 @@ use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 // Imported by name: a server extension can define its own global defer(), which kills the request.
@@ -89,7 +91,6 @@ class AiCallingWebController extends Controller
             'call_emails' => (bool) $this->user()->ai_call_emails,
             'health' => [
                 'last_event_at' => app(VoiceTracking::class)->lastProviderEventAt(),
-                'needs_attention' => app(VoiceTracking::class)->needsAttention($orgId),
             ],
             'stats' => [
                 'attempted' => (clone $sessions)->countsAsCall()->count(),
@@ -681,6 +682,7 @@ class AiCallingWebController extends Controller
                 'objections' => data_get($s->analysis, 'objections'),
                 // Long, and rarely read: fetched when the call is opened.
                 'has_transcript' => filled($s->transcript),
+                'has_recording' => filled($s->recording_url),
                 'created_at' => $s->created_at?->toIso8601String(),
             ]);
 
@@ -692,6 +694,36 @@ class AiCallingWebController extends Controller
         $session = VoiceCallSession::query()->where('organization_id', $this->orgId())->findOrFail($id);
 
         return response()->json(['transcript' => (string) $session->transcript]);
+    }
+
+    /** The audio of one call, passed through so that where it is stored stays private. */
+    public function historyRecording(Request $request, int $id, VoiceRecording $recordings): StreamedResponse
+    {
+        $session = VoiceCallSession::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        // Players ask for one part at a time, which is what makes skipping work.
+        $range = (string) $request->header('Range');
+        $audio = $recordings->open($session, preg_match('/^bytes=\d*-\d*$/', $range) ? $range : null);
+        abort_if($audio === null, 404);
+
+        $body = $audio->toPsrResponse()->getBody();
+        $disposition = $request->boolean('download') ? 'attachment' : 'inline';
+
+        return response()->stream(function () use ($body) {
+            while (! $body->eof()) {
+                echo $body->read(65536);
+                if (ob_get_level() > 0) {
+                    ob_flush();
+                }
+                flush();
+            }
+        }, $audio->status(), array_filter([
+            'Content-Type' => 'audio/wav',
+            'Content-Length' => $audio->header('Content-Length'),
+            'Content-Range' => $audio->header('Content-Range'),
+            'Accept-Ranges' => 'bytes',
+            'Cache-Control' => 'private, max-age=3600',
+            'Content-Disposition' => "{$disposition}; filename=\"call-{$session->id}.wav\"",
+        ]));
     }
 
     public function appointments(Request $request): Response|RedirectResponse
@@ -740,11 +772,12 @@ class AiCallingWebController extends Controller
     {
         $orgId = $this->orgId();
         $severity = $request->query('severity');
-        $isAdmin = (bool) $request->user()->is_platform_admin;
+        $severity = in_array($severity, ['info', 'warning'], true) ? $severity : null;
 
         $logs = VoiceAuditLog::query()
             ->where('organization_id', $orgId)
-            ->when(in_array($severity, ['info', 'warning', 'error'], true), fn ($q) => $q->where('severity', $severity))
+            ->forCustomers()
+            ->when($severity, fn ($q) => $q->where('severity', $severity))
             ->with('user:id,name')
             ->latest('id')
             ->paginate(self::PER_PAGE['activity'])
@@ -756,14 +789,13 @@ class AiCallingWebController extends Controller
                 'action' => $l->action,
                 'severity' => $l->severity,
                 'summary' => $l->summary,
-                // Raw error text names our providers; only platform admins see it.
-                'meta' => $isAdmin || ! is_array($l->meta) ? $l->meta : Arr::except($l->meta, ['error']),
+                // Internal references mean nothing to a customer, and error text names our providers.
+                'meta' => is_array($l->meta) ? (Arr::except($l->meta, ['error', 'user', 'via', 'provider_call_id', 'campaign_id', 'agent_version']) ?: null) : null,
             ]);
 
         return Inertia::render('crm/AiCalling/Activity', [
             'logs' => $logs,
             'severity' => $severity,
-            'attention' => app(VoiceTracking::class)->needsAttention($orgId),
         ]);
     }
 

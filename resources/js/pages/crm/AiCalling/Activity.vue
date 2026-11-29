@@ -3,15 +3,8 @@ import { Head, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
 import PageLinks from '@/components/ai-calling/PageLinks.vue';
-import { Button } from '@/components/ui/button';
 import EmptyState from '@/components/ui/EmptyState.vue';
-import {
-    CircleAlert,
-    CircleCheck,
-    Info,
-    ScrollText,
-    TriangleAlert,
-} from '@lucide/vue';
+import { Info, ScrollText, TriangleAlert } from '@lucide/vue';
 
 defineOptions({
     layout: {
@@ -28,7 +21,7 @@ interface Log {
     at: string;
     actor: string;
     action: string;
-    severity: 'info' | 'warning' | 'error';
+    severity: 'info' | 'warning';
     summary: string;
     meta: Record<string, unknown> | null;
 }
@@ -39,12 +32,10 @@ const props = defineProps<{
         links: { url: string | null; label: string; active: boolean }[];
     };
     severity: string | null;
-    attention: number;
 }>();
 
 const filters = [
     { value: null, label: 'Everything' },
-    { value: 'error', label: 'Errors' },
     { value: 'warning', label: 'Warnings' },
     { value: 'info', label: 'Info' },
 ];
@@ -58,11 +49,6 @@ const styles = {
         icon: TriangleAlert,
         tone: 'bg-amber-500/10 text-amber-600 dark:text-amber-300',
         name: 'Warning',
-    },
-    error: {
-        icon: CircleAlert,
-        tone: 'bg-rose-500/10 text-rose-600 dark:text-rose-300',
-        name: 'Error',
     },
 };
 
@@ -127,50 +113,6 @@ function detail(meta: Record<string, unknown> | null) {
             <ScrollText class="size-6" /> Activity Log
         </h1>
         <AiCallingTabs />
-
-        <div
-            class="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border p-4"
-            :class="
-                attention > 0
-                    ? 'border-rose-500/30 bg-rose-500/10'
-                    : 'border-emerald-500/30 bg-emerald-500/10'
-            "
-        >
-            <component
-                :is="attention > 0 ? CircleAlert : CircleCheck"
-                class="size-6 shrink-0"
-                :class="
-                    attention > 0
-                        ? 'text-rose-600 dark:text-rose-300'
-                        : 'text-emerald-600 dark:text-emerald-300'
-                "
-            />
-            <div class="min-w-0 flex-1">
-                <div class="font-semibold">
-                    {{
-                        attention > 0
-                            ? `${attention} ${attention === 1 ? 'error needs' : 'errors need'} a look`
-                            : 'All clear'
-                    }}
-                </div>
-                <div class="text-sm text-muted-foreground">
-                    {{
-                        attention > 0
-                            ? 'From the last 7 days.'
-                            : 'No errors in the last 7 days.'
-                    }}
-                </div>
-            </div>
-            <Button
-                v-if="attention > 0 && severity !== 'error'"
-                as-child
-                size="sm"
-            >
-                <Link href="/ai-calling/activity?severity=error"
-                    >Show errors</Link
-                >
-            </Button>
-        </div>
 
         <nav aria-label="Filter activity" class="mb-5 flex flex-wrap gap-2">
             <Link

@@ -219,6 +219,7 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
         Route::get('credits', [$c, 'credits'])->name('credits');
         Route::get('history', [$c, 'history'])->name('history');
         Route::get('history/{id}/transcript', [$c, 'historyTranscript'])->whereNumber('id')->name('history.transcript');
+        Route::get('history/{id}/recording', [$c, 'historyRecording'])->whereNumber('id')->name('history.recording');
         Route::get('appointments', [$c, 'appointments'])->name('appointments');
         Route::get('activity', [$c, 'activity'])->name('activity');
         Route::post('kill-switch', [$c, 'toggleKillSwitch'])->name('kill-switch');

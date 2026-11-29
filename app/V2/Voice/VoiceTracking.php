@@ -5,7 +5,6 @@ namespace App\V2\Voice;
 use App\Models\User;
 use App\Models\V2UserActivity;
 use App\Models\VoiceAppointment;
-use App\Models\VoiceAuditLog;
 use App\Models\VoiceCallSession;
 use App\Models\VoiceProviderEvent;
 use Illuminate\Support\Facades\Cache;
@@ -31,7 +30,7 @@ class VoiceTracking
         Cache::forget("inertia:notifications:{$owner->id}:{$orgId}");
     }
 
-    /** @return array{calls: int, answered: int, qualified: int, appointments: int, opt_outs: int, credits: float, low_credits: bool, in_progress: int, needs_attention: int} */
+    /** @return array{calls: int, answered: int, qualified: int, appointments: int, opt_outs: int, credits: float, low_credits: bool, in_progress: int} */
     public function dashboardSummary(int $orgId, int $days = 7): array
     {
         $since = now()->subDays($days);
@@ -48,18 +47,7 @@ class VoiceTracking
             'low_credits' => $usage['low'],
             'unlimited' => $usage['unlimited'],
             'in_progress' => VoiceCallSession::query()->where('organization_id', $orgId)->whereIn('status', VoiceCallSession::ACTIVE_STATUSES)->count(),
-            'needs_attention' => $this->needsAttention($orgId),
         ];
-    }
-
-    /** Errors and warnings from the last 7 days that a person should look at. */
-    public function needsAttention(int $orgId): int
-    {
-        return VoiceAuditLog::query()
-            ->where('organization_id', $orgId)
-            ->whereIn('severity', ['error'])
-            ->where('created_at', '>=', now()->subDays(7))
-            ->count();
     }
 
     /** When the voice provider last reached us. A long silence during active campaigns means webhooks are broken. */

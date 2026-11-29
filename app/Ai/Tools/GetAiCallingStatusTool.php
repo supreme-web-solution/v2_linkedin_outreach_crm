@@ -3,7 +3,6 @@
 namespace App\Ai\Tools;
 
 use App\Models\VoiceAppointment;
-use App\Models\VoiceAuditLog;
 use App\Models\VoiceCampaign;
 use App\Models\VoiceSetting;
 use App\V2\Ai\Enums\AiToolPermission;
@@ -26,7 +25,7 @@ class GetAiCallingStatusTool extends GatedTool
 
     public function description(): Stringable|string
     {
-        return 'Get AI Calling status: calls, qualified leads, booked appointments, opt-outs, credits, running campaigns, upcoming appointments and recent problems that need attention.';
+        return 'Get AI Calling status: calls, qualified leads, booked appointments, opt-outs, credits, running campaigns and upcoming appointments.';
     }
 
     public function schema(JsonSchema $schema): array
@@ -52,16 +51,12 @@ class GetAiCallingStatusTool extends GatedTool
             ->map(fn ($a) => ['id' => $a->id, 'starts_at' => $a->starts_at?->toIso8601String()])
             ->all();
 
-        $problems = VoiceAuditLog::query()->where('organization_id', $orgId)->where('severity', 'error')
-            ->where('created_at', '>=', now()->subDays(7))->latest('id')->limit(5)->pluck('summary')->all();
-
         return [
             'window_days' => $days,
             'summary' => app(VoiceTracking::class)->dashboardSummary($orgId, $days),
             'emergency_stop_on' => (bool) (config('ai_calling.kill_switch') || VoiceSetting::query()->where('organization_id', $orgId)->value('kill_switch')),
             'campaigns' => $campaigns,
             'upcoming_appointments' => $upcoming,
-            'recent_problems' => $problems,
             'url' => url('/ai-calling'),
         ];
     }
