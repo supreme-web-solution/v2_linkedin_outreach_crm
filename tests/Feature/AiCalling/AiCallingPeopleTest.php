@@ -410,6 +410,30 @@ class AiCallingPeopleTest extends TestCase
         $this->actingAs($stranger)->getJson('/ai-calling/test-calls/active')->assertOk()->assertJson(['call' => null]);
     }
 
+    public function test_a_call_still_ringing_cannot_be_ended_yet_and_the_reason_is_plain(): void
+    {
+        // So the call's age comes out in whole seconds.
+        $this->freezeSecond();
+        Http::fake([
+            'zernio.example.test/*' => Http::response(['perMinuteUsd' => 0.02]),
+            'api.retellai.com/v2/create-phone-call' => Http::response(['call_id' => 'call_1']),
+            'api.retellai.com/v2/stop-call/*' => Http::response(['status' => 'error', 'message' => 'Can only stop an ongoing call.'], 400),
+            'api.retellai.com/v2/get-call/*' => Http::response(['call_id' => 'call_1', 'call_status' => 'registered']),
+        ]);
+        (new VoiceCredits)->grant($this->org->id, 100);
+        $id = $this->placeTestCall()->assertJson(['age_seconds' => 0])->json('id');
+
+        $this->actingAs($this->user)->postJson("/ai-calling/test-calls/{$id}/end")->assertStatus(422)
+            ->assertJson(['message' => 'The call has not been answered yet. Decline it on your phone, or end it here once you answer.']);
+
+        $this->assertSame('dialing', VoiceCallSession::query()->findOrFail($id)->status);
+        // Expected while ringing, so it is not logged as a fault.
+        $this->assertDatabaseMissing('voice_audit_logs', ['action' => 'call_end_failed']);
+
+        $this->travel(7)->seconds();
+        $this->actingAs($this->user)->getJson('/ai-calling/test-calls/active')->assertOk()->assertJson(['call' => ['age_seconds' => 7]]);
+    }
+
     public function test_a_call_that_ended_by_itself_does_not_block_the_next_one(): void
     {
         $this->fakeCarrier();

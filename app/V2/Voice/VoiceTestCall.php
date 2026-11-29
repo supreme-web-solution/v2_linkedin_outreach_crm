@@ -11,6 +11,7 @@ use App\Models\VoiceSetting;
 use App\Models\VoiceSuppression;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -80,8 +81,8 @@ class VoiceTestCall
     }
 
     /**
-     * Hang up a test call from the app. The line is free at once; length, cost and summary
-     * are filled in when they arrive.
+     * Hang up an answered test call from the app. The line is free at once; length, cost
+     * and summary are filled in when they arrive.
      *
      * @throws VoiceTestCallException
      */
@@ -106,6 +107,12 @@ class VoiceTestCall
             // It may have ended by itself a moment ago.
             if (! $this->stillGoing($this->refresh($session))) {
                 return $session;
+            }
+            // Only an answered call can be ended, so a refusal while it rings is expected.
+            if ($session->status !== 'ongoing') {
+                Log::channel('ai_calling')->info('Test call not ended before it was answered', ['session' => $session->id, 'error' => mb_substr($e->getMessage(), 0, 300)]);
+
+                throw new VoiceTestCallException('The call has not been answered yet. Decline it on your phone, or end it here once you answer.');
             }
             report($e);
             $this->audit->forSession($session, 'call_end_failed', 'Could not end the test call to '.$session->to_number, ['error' => mb_substr($e->getMessage(), 0, 500)], 'error');

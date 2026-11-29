@@ -551,7 +551,7 @@ class AiCallingWebController extends Controller
 
         $waiting = in_array($session->status, VoiceCallSession::ACTIVE_STATUSES, true)
             || ($session->status === 'ended' && $session->analysis === null);
-        if ($waiting && $session->provider_call_id && cache()->add("ai_calling.sync_call.{$session->id}", true, 4)) {
+        if ($waiting && $session->provider_call_id && cache()->add("ai_calling.sync_call.{$session->id}", true, 2)) {
             $sync->sync($session);
             $session->refresh();
         }
@@ -593,6 +593,7 @@ class AiCallingWebController extends Controller
             'id' => $session->id,
             'agent_id' => $session->agent_id,
             'to' => $session->to_number,
+            'age_seconds' => (int) max(0, $session->created_at?->diffInSeconds(now()) ?? 0),
             'status' => $session->status,
             'outcome' => $session->outcome,
             'duration_seconds' => $session->duration_seconds,

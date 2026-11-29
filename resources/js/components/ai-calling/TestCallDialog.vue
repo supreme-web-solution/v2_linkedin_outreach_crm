@@ -17,6 +17,7 @@ interface TestCall {
     id: number;
     agent_id: number | null;
     to: string;
+    age_seconds: number;
     status: string;
     outcome: string | null;
     duration_seconds: number | null;
@@ -35,6 +36,8 @@ const props = defineProps<{
 const open = defineModel<boolean>('open', { required: true });
 
 const REMEMBERED = 'ai-calling.test-number';
+/** A call cannot be ended in its first moments. */
+const HOLD_SECONDS = 10;
 const agent = ref<number | string>('');
 const from = ref<number | string>('');
 const to = ref('');
@@ -65,6 +68,28 @@ function stopPolling() {
     round++;
 }
 
+/** Seconds left before End call may be pressed. */
+const wait = ref(0);
+let ticker: ReturnType<typeof setInterval> | undefined;
+
+function stopCountdown() {
+    clearInterval(ticker);
+    ticker = undefined;
+}
+
+function countdown(seconds: number) {
+    stopCountdown();
+    wait.value = Math.max(0, Math.ceil(seconds));
+
+    if (wait.value) {
+        ticker = setInterval(() => {
+            if (--wait.value <= 0) {
+                stopCountdown();
+            }
+        }, 1000);
+    }
+}
+
 function poll(id: number) {
     stopPolling();
     const asked = round;
@@ -85,16 +110,21 @@ function poll(id: number) {
             }
         }
 
-        // About eight minutes: longer than a test call can run.
-        if (!call.value.complete && ++polls < 120) {
+        // About eight minutes or more: longer than a test call can run.
+        if (!call.value.complete && ++polls < 160) {
             poll(id);
         }
-    }, 4000);
+    }, 3000);
 }
 
 /** Put a call on screen and keep asking about it until there is nothing more to hear. */
 function follow(next: TestCall) {
     stopPolling();
+
+    if (call.value?.id !== next.id) {
+        countdown(HOLD_SECONDS - next.age_seconds);
+    }
+
     call.value = next;
     polls = 0;
 
@@ -149,6 +179,7 @@ async function end() {
 
 watch(open, (isOpen) => {
     stopPolling();
+    stopCountdown();
 
     if (!isOpen) {
         return;
@@ -175,7 +206,10 @@ watch(open, (isOpen) => {
     }
 });
 
-onBeforeUnmount(stopPolling);
+onBeforeUnmount(() => {
+    stopPolling();
+    stopCountdown();
+});
 
 async function place() {
     if (placing.value) {
@@ -243,6 +277,8 @@ const progress = computed(() => {
 const live = computed(() =>
     ['queued', 'dialing', 'ongoing'].includes(call.value?.status ?? ''),
 );
+// Only an answered call can be ended from here.
+const answered = computed(() => call.value?.status === 'ongoing');
 const words = (value: string) =>
     value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const length = (seconds: number) =>
@@ -428,17 +464,31 @@ const field =
                 <p v-if="error" role="alert" class="text-sm text-destructive">
                     {{ error }}
                 </p>
-                <Button
-                    v-if="live"
-                    variant="destructive"
-                    size="lg"
-                    class="w-full"
-                    :disabled="ending"
-                    @click="end"
-                >
-                    <PhoneOff class="size-4" />
-                    {{ ending ? 'Ending…' : 'End call' }}
-                </Button>
+                <div v-if="live" class="space-y-2">
+                    <Button
+                        variant="destructive"
+                        size="lg"
+                        class="w-full tabular-nums"
+                        :disabled="ending || wait > 0 || !answered"
+                        @click="end"
+                    >
+                        <PhoneOff class="size-4" />
+                        {{
+                            ending
+                                ? 'Ending…'
+                                : wait > 0
+                                  ? `End call in ${wait}s`
+                                  : 'End call'
+                        }}
+                    </Button>
+                    <p
+                        v-if="!answered"
+                        class="text-center text-xs text-muted-foreground"
+                    >
+                        Works once you answer. To stop it now, decline on your
+                        phone.
+                    </p>
+                </div>
                 <div class="flex flex-wrap justify-end gap-2">
                     <Button v-if="!live" variant="outline" @click="again">
                         <RotateCcw class="size-4" /> Call again
