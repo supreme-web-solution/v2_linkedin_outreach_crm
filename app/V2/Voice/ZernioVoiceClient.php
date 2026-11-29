@@ -116,12 +116,12 @@ class ZernioVoiceClient
     }
 
     /**
-     * This app's numbers that can place calls now. The carrier account is shared with
-     * other products, so a number counts only when it is filed under this app's
+     * This app's numbers, whatever state they are in. The carrier account is shared
+     * with other products, so a number counts only when it is filed under this app's
      * profile, or when this app already has it on record.
      *
      * @param  list<string>  $recordedIds  carrier IDs this app has on record
-     * @return list<array{id: string, e164: string, country: string}>
+     * @return list<array{id: string, e164: string, country: string, status: string, intent: string, decline_reason: ?string, info_needed: bool, verify_url: ?string}>
      */
     public function listNumbers(array $recordedIds = []): array
     {
@@ -137,12 +137,47 @@ class ZernioVoiceClient
             $owner = data_get($n, 'profileId._id') ?? data_get($n, 'profileId');
             $ours = ($profileId !== null && $owner === $profileId) || in_array((string) ($n['_id'] ?? ''), $recordedIds, true);
 
-            if ($ours && ($n['status'] ?? '') === 'active' && filled($n['_id'] ?? null) && filled($n['phoneNumber'] ?? null)) {
-                $out[] = ['id' => (string) $n['_id'], 'e164' => (string) $n['phoneNumber'], 'country' => (string) ($n['country'] ?? '')];
+            if ($ours && filled($n['_id'] ?? null)) {
+                $verify = (string) (($n['verifyUrl'] ?? null) ?: ($n['onfidoVerificationUrl'] ?? ''));
+                $out[] = [
+                    'id' => (string) $n['_id'],
+                    'e164' => (string) ($n['phoneNumber'] ?? ''),
+                    'country' => (string) ($n['country'] ?? ''),
+                    'status' => (string) ($n['status'] ?? ''),
+                    'intent' => (string) ($n['purchaseIntentId'] ?? ''),
+                    'decline_reason' => ($n['regulatoryDeclineReason'] ?? null) ?: null,
+                    'info_needed' => ($n['regulatoryInfoStatus'] ?? '') === 'action_required',
+                    'verify_url' => str_starts_with($verify, 'https://') ? $verify : null,
+                ];
             }
         }
 
         return $out;
+    }
+
+    /**
+     * A one-time page, hosted by the carrier, where someone proves who they are to get
+     * a number in a regulated country. Nothing is bought until they send it in.
+     *
+     * @param  array<string, string>  $branding  whose request the page says it is
+     */
+    public function idCheckLink(string $country, string $intentId, string $returnUrl, array $branding): string
+    {
+        $res = $this->check($this->http()->post('/v1/phone-numbers/kyc/share', [
+            'profileId' => $this->ensureProfileId(),
+            'country' => strtoupper($country),
+            'purchaseIntentId' => $intentId,
+            'language' => 'en',
+            'branding' => $branding,
+            'redirect_url' => $returnUrl,
+        ]), 'create identity check link');
+
+        $url = (string) ($res['url'] ?? '');
+        if (! str_starts_with($url, 'https://')) {
+            throw new RuntimeException('Zernio identity check link came back without a web address');
+        }
+
+        return $url;
     }
 
     /** @return list<array{e164: string, locality: ?string}> */
@@ -203,16 +238,39 @@ class ZernioVoiceClient
     }
 
     /**
+     * Countries where a number is only sold after an identity check.
+     *
+     * @return list<string> two-letter codes
+     */
+    public function countriesNeedingIdCheck(): array
+    {
+        return Cache::remember('ai_calling.id_check_countries', now()->addDay(), function () {
+            $res = $this->check($this->http()->timeout(10)->get('/v1/phone-numbers/countries'), 'list countries');
+
+            return collect((array) ($res['countries'] ?? $res))
+                ->filter(fn ($c) => data_get($c, 'needsKyc') === true)
+                ->map(fn ($c) => strtoupper((string) data_get($c, 'code')))
+                ->values()->all();
+        });
+    }
+
+    /**
      * Buys one exact number (billed monthly to the platform account).
      *
+     * @param  bool  $another  someone confirmed they want it although a number was bought minutes ago
      * @return array{id: string, e164: string}|array{kyc_url: string}
      */
-    public function purchase(string $e164, string $country, string $intentId): array
+    public function purchase(string $e164, string $country, string $intentId, bool $another = false): array
     {
         $response = $this->http()->post('/v1/phone-numbers/purchase', [
             'profileId' => $this->ensureProfileId(),
             'phoneNumber' => $e164, 'country' => strtoupper($country), 'connectWhatsapp' => false, 'purchaseIntentId' => $intentId,
-        ]);
+        ] + ($another ? ['allowMultiple' => true] : []));
+
+        // The carrier counts purchases on the whole account, so this can follow someone else's.
+        if ($response->status() === 409 && $response->json('code') === 'PURCHASE_VELOCITY') {
+            throw new RecentPurchaseException('A number was bought a few minutes ago. Confirm that you want this one too.');
+        }
         $res = $this->check($response, 'buy number');
 
         if (($res['status'] ?? '') === 'kyc_required') {

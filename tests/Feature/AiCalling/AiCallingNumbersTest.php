@@ -40,6 +40,9 @@ class AiCallingNumbersTest extends TestCase
             'zernio.com/api/v1/phone-numbers/sip-trunks' => Http::response(['id' => 'trunk_1', 'termination' => ['uri' => 'sip.example.com', 'username' => 'u'], 'digestPassword' => 'p'], 201),
             'zernio.com/api/v1/phone-numbers/*/sip-trunk' => Http::response([], 200),
             'zernio.com/api/v1/phone-numbers/*/voice' => Http::response(['enabled' => false], 200),
+            'zernio.com/api/v1/phone-numbers/countries' => Http::response(['countries' => [
+                ['code' => 'GB', 'needsKyc' => false], ['code' => 'AU', 'needsKyc' => true],
+            ]], 200),
             'zernio.com/api/v1/phone-numbers' => Http::response(['numbers' => [
                 ['_id' => 'num_A', 'phoneNumber' => '+14155550100', 'status' => 'active', 'country' => 'US', 'profileId' => ['_id' => 'prof_app', 'name' => 'Socifusion']],
                 ['_id' => 'num_B', 'phoneNumber' => '+14155550101', 'status' => 'active', 'country' => 'US', 'profileId' => 'prof_app'],
@@ -277,6 +280,103 @@ class AiCallingNumbersTest extends TestCase
         $this->assertStringNotContainsStringIgnoringCase('retell', (string) $msg);
         $this->assertSame('error', VoiceAuditLog::query()->where('action', 'number_connect_failed')->latest('id')->value('severity'));
         $res->assertRedirect();
+    }
+
+    public function test_a_second_purchase_within_minutes_is_made_only_once_confirmed(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers/purchase' => fn ($r) => ($r['allowMultiple'] ?? false) === true
+                ? Http::response(['phoneNumber' => ['id' => 'num_NEW', 'phoneNumber' => '+442071234567']], 200)
+                : Http::response(['error' => 'You already purchased a number in the last few minutes.', 'code' => 'PURCHASE_VELOCITY'], 409),
+        ]);
+        $form = ['e164' => '+442071234567', 'country' => 'GB'];
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', $form)->assertSessionHasErrors('another_number')->assertSessionMissing('error');
+        $this->assertSame(0, VoicePhoneNumber::query()->count());
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase') && isset($r['allowMultiple']));
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', $form + ['another' => true])->assertSessionHas('success');
+        $this->assertSame('active', VoicePhoneNumber::query()->where('e164', '+442071234567')->value('status'));
+    }
+
+    public function test_a_country_needing_an_identity_check_is_never_bought_outright(): void
+    {
+        $this->fakeCarrier();
+
+        $this->actingAs($this->user)->getJson('/ai-calling/numbers/free')->assertOk()->assertJson(['id_check' => ['AU']]);
+        $this->actingAs($this->user)->post('/ai-calling/numbers/buy', ['e164' => '+61420170967', 'country' => 'AU'])
+            ->assertSessionHas('error', 'Numbers in that country need an identity check first. Choose the country and verify your identity to get one.');
+
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase'));
+    }
+
+    public function test_verifying_identity_sends_the_user_to_the_hosted_page_for_their_workspace(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers/kyc/share' => Http::response(['url' => 'https://verify.example.test/k/abc', 'token' => 'abc'], 200),
+        ]);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/id-check', ['country' => 'au'])->assertRedirect('https://verify.example.test/k/abc');
+        // Inside the app the browser is told to leave for that page.
+        $this->actingAs($this->user)->post('/ai-calling/numbers/id-check', ['country' => 'AU'], ['X-Inertia' => 'true'])
+            ->assertStatus(409)->assertHeader('X-Inertia-Location', 'https://verify.example.test/k/abc');
+
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/kyc/share')
+            && $r['country'] === 'AU' && $r['profileId'] === 'prof_app'
+            && str_starts_with($r['purchaseIntentId'], 'org'.$this->org->id.'-id-')
+            && $r['redirect_url'] === route('ai-calling.index'));
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/purchase'));
+        $this->assertTrue(VoiceAuditLog::query()->where('action', 'number_check_started')->exists());
+    }
+
+    public function test_no_identity_check_is_started_when_it_is_not_needed_or_there_is_no_room(): void
+    {
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers' => Http::response(['numbers' => [
+                ['_id' => 'num_P', 'phoneNumber' => '+61420170001', 'status' => 'pending_regulatory', 'country' => 'AU', 'profileId' => 'prof_app', 'purchaseIntentId' => 'org'.$this->org->id.'-id-x'],
+            ]], 200),
+        ]);
+        config()->set('ai_calling.numbers.max_per_organization', 1);
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers/id-check', ['country' => 'GB'])
+            ->assertSessionHas('error', 'Numbers in that country need no identity check. Search for one instead.');
+        // The one still being approved already fills the plan.
+        $this->actingAs($this->user)->post('/ai-calling/numbers/id-check', ['country' => 'AU'])
+            ->assertSessionHas('error', 'You have reached the number limit for your plan.');
+
+        Http::assertNotSent(fn ($r) => str_ends_with($r->url(), '/phone-numbers/kyc/share'));
+    }
+
+    public function test_a_number_ordered_by_one_workspace_is_never_shown_to_or_taken_by_another(): void
+    {
+        $mine = 'org'.$this->org->id.'-id-mine';
+        $theirs = 'org'.($this->org->id + 50).'-id-theirs';
+        $row = fn (string $id, string $number, string $status, string $intent, array $more = []) => $more + [
+            '_id' => $id, 'phoneNumber' => $number, 'status' => $status, 'country' => 'AU', 'profileId' => 'prof_app', 'purchaseIntentId' => $intent,
+        ];
+        $this->fakeCarrier([
+            'zernio.com/api/v1/phone-numbers' => Http::response(['numbers' => [
+                $row('num_1', '+61400000001', 'active', $mine),
+                $row('num_2', '+61400000002', 'active', $theirs),
+                $row('num_3', '+61400000003', 'pending_regulatory', $mine, ['verifyUrl' => 'https://verify.example.test/photo']),
+                $row('num_4', '+61400000004', 'regulatory_declined', $mine, ['regulatoryDeclineReason' => 'The proof of address is too old.']),
+                $row('num_5', '+61400000005', 'regulatory_declined', $mine, ['regulatoryDeclineReason' => 'Telnyx rejected the order.']),
+                $row('num_6', '+61400000006', 'pending_regulatory', $theirs),
+            ]], 200),
+        ]);
+
+        $res = $this->actingAs($this->user)->getJson('/ai-calling/numbers/free')->assertOk();
+
+        $this->assertSame(['+61400000001'], array_column($res->json('numbers'), 'e164'));
+        $this->assertSame(
+            [['+61400000003', 'waiting', null], ['+61400000004', 'declined', 'The proof of address is too old.'], ['+61400000005', 'declined', null]],
+            array_map(fn ($p) => [$p['e164'], $p['state'], $p['reason']], $res->json('pending')),
+        );
+        $this->assertSame('https://verify.example.test/photo', $res->json('pending.0.verify_url'));
+
+        $this->actingAs($this->user)->post('/ai-calling/numbers', ['e164' => '+61400000002'])
+            ->assertSessionHas('error', 'That number is not available. Pick one from the list.');
+        $this->actingAs($this->user)->post('/ai-calling/numbers', ['e164' => '+61400000001'])->assertSessionHas('success');
     }
 
     public function test_number_limit_per_workspace(): void

@@ -4,6 +4,7 @@ namespace App\V2\Voice;
 
 use App\Models\VoicePhoneNumber;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -14,6 +15,11 @@ use Throwable;
  */
 class VoiceNumberService
 {
+    private const NEEDS_ID_CHECK = 'Numbers in that country need an identity check first. Choose the country and verify your identity to get one.';
+
+    /** Asked for once per request. */
+    private ?array $records = null;
+
     public function __construct(
         private readonly ZernioVoiceClient $zernio,
         private readonly VoiceProviderInterface $provider,
@@ -25,10 +31,61 @@ class VoiceNumberService
         $this->requireConfigured();
         $taken = VoicePhoneNumber::query()->whereIn('status', ['active', 'connecting'])->pluck('e164')->all();
 
-        return collect($this->appNumbers())
+        return collect($this->appNumbers($organizationId))
             ->reject(fn ($n) => in_array($n['e164'], $taken, true))
             ->map(fn ($n) => ['e164' => $n['e164'], 'country' => $n['country']])
             ->values()->all();
+    }
+
+    /**
+     * Numbers this workspace asked for that are not ready: waiting for approval or turned down.
+     *
+     * @return list<array{e164: string, country: string, state: 'waiting'|'action'|'declined', reason: ?string, verify_url: ?string}>
+     */
+    public function pendingNumbers(int $organizationId): array
+    {
+        $this->requireConfigured();
+
+        return collect($this->records())
+            ->filter(fn ($n) => $this->askedForBy($n) === $organizationId
+                && in_array($n['status'], ['pending_regulatory', 'regulatory_declined', 'provisioning'], true))
+            ->map(function ($n) {
+                $declined = $n['status'] === 'regulatory_declined';
+                // The reviewer's words help fix the paperwork, unless they name our suppliers.
+                $reason = $declined && $n['decline_reason'] && ! preg_match('/zernio|telnyx|retell/i', $n['decline_reason'])
+                    ? mb_substr($n['decline_reason'], 0, 300) : null;
+
+                return [
+                    'e164' => $n['e164'],
+                    'country' => $n['country'],
+                    'state' => $declined ? 'declined' : ($n['info_needed'] ? 'action' : 'waiting'),
+                    'reason' => $reason,
+                    'verify_url' => $declined ? null : $n['verify_url'],
+                ];
+            })
+            ->values()->all();
+    }
+
+    /**
+     * Where this person goes to verify their identity for a number in a regulated country.
+     * The number is ordered when they finish there, and appears here once approved.
+     */
+    public function startIdCheck(int $organizationId, string $country, string $returnUrl): string
+    {
+        $this->requireConfigured();
+        $this->requireBuying();
+        if (! in_array(strtoupper($country), $this->idCheckCountries(), true)) {
+            throw new NumberSetupException('Numbers in that country need no identity check. Search for one instead.');
+        }
+        // Numbers still being approved count too, so a plan cannot be passed by ordering several at once.
+        $waiting = collect($this->pendingNumbers($organizationId))->where('state', '!=', 'declined')->count();
+        $this->assertRoom($organizationId, '', $waiting);
+
+        return $this->zernio->idCheckLink($country, 'org'.$organizationId.'-id-'.Str::lower(Str::random(12)), $returnUrl, array_filter([
+            'companyName' => (string) config('app.name'),
+            // The page can only show a logo it is able to fetch.
+            'logoUrl' => str_starts_with($logo = asset('images/brand/app-logo.png'), 'https://') ? $logo : null,
+        ]));
     }
 
     /** Connect a free number; the carrier ID is looked up automatically. */
@@ -37,7 +94,7 @@ class VoiceNumberService
         $this->requireConfigured();
         $this->assertCanAdd($organizationId, $e164);
 
-        $match = collect($this->appNumbers())->firstWhere('e164', $e164);
+        $match = collect($this->appNumbers($organizationId))->firstWhere('e164', $e164);
         if (! $match) {
             throw new NumberSetupException('That number is not available. Pick one from the list.');
         }
@@ -53,39 +110,78 @@ class VoiceNumberService
         return $this->zernio->searchAvailable($country, $areaCode);
     }
 
+    /**
+     * Countries that cannot be bought outright. Empty if that cannot be looked up,
+     * in which case the carrier still refuses them itself.
+     *
+     * @return list<string>
+     */
+    public function idCheckCountries(): array
+    {
+        return rescue(fn () => $this->zernio->countriesNeedingIdCheck(), []);
+    }
+
     /** Get a brand-new number, then connect it. */
-    public function buyAndConnect(int $organizationId, string $e164, string $country, ?string $label = null): VoicePhoneNumber
+    public function buyAndConnect(int $organizationId, string $e164, string $country, ?string $label = null, bool $another = false): VoicePhoneNumber
     {
         $this->requireConfigured();
-        if (! config('ai_calling.numbers.allow_purchase')) {
-            throw new NumberSetupException('Getting new numbers is not enabled. Pick one from the list or contact support.');
+        $this->requireBuying();
+        if (in_array(strtoupper($country), $this->idCheckCountries(), true)) {
+            throw new NumberSetupException(self::NEEDS_ID_CHECK);
         }
         $this->assertCanAdd($organizationId, $e164);
 
         try {
-            $bought = $this->zernio->purchase($e164, $country, 'org'.$organizationId.'-'.sha1($e164));
+            $bought = $this->zernio->purchase($e164, $country, 'org'.$organizationId.'-'.sha1($e164), $another);
         } catch (ConnectionException $e) {
             // No reply does not mean no sale: carry on if the number is already ours.
             report($e);
-            $match = rescue(fn () => collect($this->appNumbers())->firstWhere('e164', $e164));
+            $this->records = null;
+            $match = rescue(fn () => collect($this->appNumbers($organizationId))->firstWhere('e164', $e164));
             if (! $match) {
                 throw new NumberSetupException('Getting your number is taking longer than usual. Wait a minute, refresh this page and look under "Pick a number" before getting another one.');
             }
             $bought = ['id' => $match['id'], 'e164' => $e164];
         }
         if (isset($bought['kyc_url'])) {
-            throw new NumberSetupException('Numbers in that country need an identity check first. Please contact support to get one.');
+            throw new NumberSetupException(self::NEEDS_ID_CHECK);
         }
 
         return $this->connect($organizationId, $bought['e164'], $bought['id'], $label);
     }
 
-    /** Carrier numbers that belong to this app. @return list<array{id: string, e164: string, country: string}> */
-    private function appNumbers(): array
+    /** Every carrier number that belongs to this app, in any state. */
+    private function records(): array
     {
-        return $this->zernio->listNumbers(
+        return $this->records ??= $this->zernio->listNumbers(
             VoicePhoneNumber::query()->whereNotNull('zernio_number_id')->pluck('zernio_number_id')->map(fn ($id) => (string) $id)->all(),
         );
+    }
+
+    /**
+     * Numbers ready to use that this workspace may have. One that another workspace bought
+     * or verified their identity for is theirs alone.
+     *
+     * @return list<array{id: string, e164: string, country: string}>
+     */
+    private function appNumbers(int $organizationId): array
+    {
+        return array_values(array_filter($this->records(), fn ($n) => $n['status'] === 'active'
+            && $n['e164'] !== ''
+            && in_array($this->askedForBy($n), [null, $organizationId], true)));
+    }
+
+    /** The workspace named on the order, if it was ordered from this app. */
+    private function askedForBy(array $number): ?int
+    {
+        return preg_match('/^org(\d+)-/', $number['intent'], $m) ? (int) $m[1] : null;
+    }
+
+    private function requireBuying(): void
+    {
+        if (! config('ai_calling.numbers.allow_purchase')) {
+            throw new NumberSetupException('Getting new numbers is not enabled. Pick one from the list or contact support.');
+        }
     }
 
     private function assertCanAdd(int $organizationId, string $e164): void
@@ -94,9 +190,15 @@ class VoiceNumberService
             throw new NumberSetupException('That number is already in use.');
         }
 
+        $this->assertRoom($organizationId, $e164);
+    }
+
+    /** The plan and the balance allow one more number besides $e164 and those still waiting. */
+    private function assertRoom(int $organizationId, string $e164, int $waiting = 0): void
+    {
         $mine = VoicePhoneNumber::query()->where('organization_id', $organizationId)->where('status', 'active')->where('e164', '!=', $e164)->count();
         $limits = app(AiCallingSettings::class)->forOrganization($organizationId);
-        if ($mine >= $limits['max_numbers']) {
+        if ($mine + $waiting >= $limits['max_numbers']) {
             throw new NumberSetupException('You have reached the number limit for your plan.');
         }
 

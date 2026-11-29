@@ -228,6 +228,7 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
         Route::get('numbers/search', [$c, 'searchNumbers'])->name('numbers.search');
         Route::post('numbers', [$c, 'connectNumber'])->name('numbers.connect');
         Route::post('numbers/buy', [$c, 'buyNumber'])->name('numbers.buy');
+        Route::post('numbers/id-check', [$c, 'startNumberIdCheck'])->middleware('throttle:10,1')->name('numbers.id-check');
     });
 
     Route::get('calls/upcoming', [CallsWebController::class, 'upcomingBooked'])->name('calls.upcoming');

@@ -14,6 +14,7 @@ use App\Models\VoiceSetting;
 use App\Models\VoiceUsageLedger;
 use App\V2\Services\UserBootstrapService;
 use App\V2\Voice\NumberSetupException;
+use App\V2\Voice\RecentPurchaseException;
 use App\V2\Voice\VoiceAgentService;
 use App\V2\Voice\VoiceAgentTemplates;
 use App\V2\Voice\VoiceAudit;
@@ -41,6 +42,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Throwable;
 
 // Imported by name: a server extension can define its own global defer(), which kills the request.
@@ -801,7 +803,13 @@ class AiCallingWebController extends Controller
         $canBuy = (bool) config('ai_calling.numbers.allow_purchase');
 
         try {
-            return response()->json(['numbers' => $numbers->freeNumbers($this->orgId()), 'can_buy' => $canBuy]);
+            return response()->json([
+                'numbers' => $numbers->freeNumbers($this->orgId()),
+                'can_buy' => $canBuy,
+                'id_check' => $canBuy ? $numbers->idCheckCountries() : [],
+                'pending' => $numbers->pendingNumbers($this->orgId()),
+                'support_email' => config('ai_calling.billing.support_email'),
+            ]);
         } catch (Throwable $e) {
             $this->auditLookupFailure($e);
 
@@ -842,15 +850,44 @@ class AiCallingWebController extends Controller
     /** Get a brand-new number. */
     public function buyNumber(Request $request, VoiceNumberService $numbers): RedirectResponse
     {
-        $d = $request->validate(['e164' => ['required', 'regex:/^\+[1-9]\d{6,14}$/'], 'country' => ['required', 'alpha', 'size:2'], 'label' => ['nullable', 'string', 'max:120']]);
+        $d = $request->validate([
+            'e164' => ['required', 'regex:/^\+[1-9]\d{6,14}$/'], 'country' => ['required', 'alpha', 'size:2'],
+            'label' => ['nullable', 'string', 'max:120'], 'another' => ['boolean'],
+        ]);
 
-        return $this->setUpNumber($d['e164'], fn () => $numbers->buyAndConnect($this->orgId(), $d['e164'], $d['country'], $d['label'] ?? null), 'Your new number is ready for calls.');
+        return $this->setUpNumber($d['e164'], fn () => $numbers->buyAndConnect($this->orgId(), $d['e164'], $d['country'], $d['label'] ?? null, (bool) ($d['another'] ?? false)), 'Your new number is ready for calls.');
+    }
+
+    /** Send the user to verify their identity, for a country that requires it. */
+    public function startNumberIdCheck(Request $request, VoiceNumberService $numbers): SymfonyResponse
+    {
+        $d = $request->validate(['country' => ['required', 'alpha', 'size:2']]);
+        $country = strtoupper($d['country']);
+
+        try {
+            $url = $numbers->startIdCheck($this->orgId(), $country, route('ai-calling.index'));
+        } catch (NumberSetupException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (Throwable $e) {
+            report($e);
+            $this->audit('number_check_failed', "Could not start the identity check for a {$country} number", 'phone_number', null, ['error' => mb_substr($e->getMessage(), 0, 300)], 'error');
+
+            return back()->with('error', 'We could not start the identity check right now. Please try again, or contact support.');
+        }
+
+        $this->audit('number_check_started', "Started the identity check for a {$country} number", 'phone_number', null, []);
+
+        // The page lives on another site, so the browser has to leave the app to open it.
+        return Inertia::location($url);
     }
 
     private function setUpNumber(string $e164, \Closure $do, string $success): RedirectResponse
     {
         try {
             $do();
+        } catch (RecentPurchaseException $e) {
+            // Not a failure: the window asks "this one too?" and sends it again.
+            return back()->withErrors(['another_number' => $e->getMessage()]);
         } catch (NumberSetupException $e) {
             $this->audit('number_connect_failed', "Setting up {$e164} failed", 'phone_number', null, ['error' => $e->getMessage()], 'warning');
 
