@@ -48,6 +48,9 @@ use function Illuminate\Support\defer;
 
 class AiCallingWebController extends Controller
 {
+    /** How many rows each list shows at a time, so pages stay quick however much there is. */
+    public const PER_PAGE = ['agents' => 12, 'campaigns' => 10, 'appointments' => 20, 'history' => 25, 'ledger' => 20, 'activity' => 30];
+
     private function user(): User
     {
         /** @var User $user */
@@ -111,9 +114,9 @@ class AiCallingWebController extends Controller
 
         return Inertia::render('crm/AiCalling/Credits', [
             'usage' => $credits->summary($orgId),
-            'ledger' => VoiceUsageLedger::query()->where('organization_id', $orgId)->latest('id')->limit(50)
-                ->get(['id', 'type', 'credits', 'description', 'created_at'])
-                ->map(fn ($r) => ['id' => $r->id, 'type' => $r->type, 'credits' => (float) $r->credits, 'description' => $r->description, 'at' => $r->created_at?->toIso8601String()]),
+            'ledger' => VoiceUsageLedger::query()->where('organization_id', $orgId)->latest('id')
+                ->paginate(self::PER_PAGE['ledger'], ['id', 'type', 'credits', 'description', 'created_at'])
+                ->through(fn ($r) => ['id' => $r->id, 'type' => $r->type, 'credits' => (float) $r->credits, 'description' => $r->description, 'at' => $r->created_at?->toIso8601String()]),
             'rates' => [
                 'credit_value_cents' => (float) config('ai_calling.billing.credit_value_cents'),
                 'low_balance' => (float) config('ai_calling.billing.low_balance_credits'),
@@ -124,9 +127,19 @@ class AiCallingWebController extends Controller
         ]);
     }
 
-    public function agents(VoiceProviderInterface $provider): Response
+    public function agents(VoiceProviderInterface $provider): Response|RedirectResponse
     {
         $orgId = $this->orgId();
+        $agents = $this->agentQuery()
+            ->with(['latestVersion', 'campaigns' => fn ($q) => $q->whereIn('status', VoiceAgent::BLOCKING_CAMPAIGN_STATUSES)->select(['id', 'agent_id', 'name'])])
+            ->latest()
+            ->latest('id')
+            ->paginate(self::PER_PAGE['agents']);
+        // Deleting the only agent on the last page must not leave an empty page behind.
+        if ($agents->isEmpty() && $agents->currentPage() > 1) {
+            return redirect($agents->url($agents->lastPage()));
+        }
+
         $voices = ['choices' => [], 'default_sample' => null];
         if ($provider->configured()) {
             try {
@@ -146,12 +159,10 @@ class AiCallingWebController extends Controller
         }
 
         return Inertia::render('crm/AiCalling/Agents', [
-            'agents' => $this->agentQuery()
-                ->with(['latestVersion', 'campaigns' => fn ($q) => $q->whereIn('status', VoiceAgent::BLOCKING_CAMPAIGN_STATUSES)->select(['id', 'agent_id', 'name'])])
-                ->latest()
-                ->get()
-                // Live agents keep using their published version until they are published again.
-                ->map(fn (VoiceAgent $a) => $a->makeHidden('latestVersion')->toArray() + ['unpublished_changes' => $a->hasUnpublishedChanges()]),
+            // Live agents keep using their published version until they are published again.
+            'agents' => $agents->through(fn (VoiceAgent $a) => $a->makeHidden('latestVersion')->toArray() + ['unpublished_changes' => $a->hasUnpublishedChanges()]),
+            // Every live agent by name, for choosing one in the test call window.
+            'published' => $this->agentQuery()->where('status', 'published')->latest()->get(['id', 'name', 'template']),
             'templates' => VoiceAgentTemplates::all(),
             'voices' => $voices['choices'],
             'default_voice_sample' => $voices['default_sample'],
@@ -176,7 +187,8 @@ class AiCallingWebController extends Controller
 
         $this->audit('agent_created', "Created agent {$created->name}", 'voice_agent', $created->id, ['template' => $created->template]);
 
-        return back()->with('success', 'Agent created. Publish it to make it ready for campaigns.');
+        // The newest agent is on the first page.
+        return redirect()->route('ai-calling.agents')->with('success', 'Agent created. Publish it to make it ready for campaigns.');
     }
 
     public function updateAgent(Request $request, int $id): RedirectResponse
@@ -290,7 +302,8 @@ class AiCallingWebController extends Controller
                 'sessions as qualified' => fn ($q) => $q->whereIn('outcome', ['interested', 'appointment_requested', 'appointment_booked']),
             ])
             ->latest()
-            ->get();
+            ->latest('id')
+            ->paginate(self::PER_PAGE['campaigns']);
 
         return Inertia::render('crm/AiCalling/Campaigns', [
             'campaigns' => $campaigns,
@@ -353,24 +366,34 @@ class AiCallingWebController extends Controller
             'daily_limit' => $campaign->daily_call_limit, 'max_call_seconds' => $campaign->max_call_seconds,
         ]);
 
+        // The newest campaign is on the first page.
+        $list = redirect()->route('ai-calling.campaigns');
+
         if ($picked) {
-            return back()->with('success', 'Campaign created. '.$this->addPickedPeople($campaign, $picked, $importer));
+            return $list->with('success', 'Campaign created. '.$this->addPickedPeople($campaign, $picked, $importer));
         }
 
-        return back()->with('success', 'Campaign created. Add people, then start it.');
+        return $list->with('success', 'Campaign created. Add people, then start it.');
     }
 
-    /** The user's lead lists with how many people in each can be called. */
-    public function leadLists(VoiceLeadSource $leads): JsonResponse
+    /** A page of the user's lead lists with how many people in each can be called. */
+    public function leadLists(Request $request, VoiceLeadSource $leads): JsonResponse
     {
-        return response()->json(['lists' => $leads->lists($this->user()->id)]);
+        $d = $request->validate(['search' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1']]);
+
+        return response()->json($leads->lists($this->user()->id, (string) ($d['search'] ?? ''), (int) ($d['page'] ?? 1)));
     }
 
     public function leadListPeople(Request $request, VoiceLeadSource $leads): JsonResponse
     {
-        $d = $request->validate(['list_id' => ['required', 'string', 'max:191'], 'src' => ['required', Rule::in(['aud', 'sn', 'csv'])]]);
+        $d = $request->validate([
+            'list_id' => ['required', 'string', 'max:191'],
+            'src' => ['required', Rule::in(['aud', 'sn', 'csv'])],
+            'search' => ['nullable', 'string', 'max:100'],
+            'after' => ['nullable', 'integer', 'min:0'],
+        ]);
 
-        return response()->json($leads->listPeople($this->user()->id, $d['list_id'], $d['src']));
+        return response()->json($leads->listPeople($this->user()->id, $d['list_id'], $d['src'], (string) ($d['search'] ?? ''), (int) ($d['after'] ?? 0)));
     }
 
     public function addLeads(Request $request, int $id, VoiceLeadSource $leads, VoiceContactImporter $importer): RedirectResponse
@@ -394,6 +417,8 @@ class AiCallingWebController extends Controller
             'lists.*.select_all' => ['boolean'],
             'lists.*.lead_ids' => ['array', 'max:'.VoiceLeadSource::MAX_PER_ADD],
             'lists.*.lead_ids.*' => ['integer'],
+            'lists.*.excluded_ids' => ['array', 'max:'.VoiceLeadSource::MAX_PER_ADD],
+            'lists.*.excluded_ids.*' => ['integer'],
         ], [
             'lists.required' => 'Choose who to add.',
         ]);
@@ -632,7 +657,8 @@ class AiCallingWebController extends Controller
             ->when($outcome, fn ($q) => $q->where('outcome', $outcome))
             ->with(['contact:id,name,company', 'agent:id,name,template', 'campaign:id,name'])
             ->latest()
-            ->paginate(25)
+            ->latest('id')
+            ->paginate(self::PER_PAGE['history'])
             ->withQueryString()
             ->through(fn (VoiceCallSession $s) => [
                 'id' => $s->id,
@@ -651,35 +677,61 @@ class AiCallingWebController extends Controller
                 'next_action' => data_get($s->analysis, 'next_action'),
                 'main_problem' => data_get($s->analysis, 'main_problem'),
                 'objections' => data_get($s->analysis, 'objections'),
-                'transcript' => $s->transcript,
+                // Long, and rarely read: fetched when the call is opened.
+                'has_transcript' => filled($s->transcript),
                 'created_at' => $s->created_at?->toIso8601String(),
             ]);
 
         return Inertia::render('crm/AiCalling/History', ['sessions' => $sessions, 'outcome' => $outcome]);
     }
 
-    public function appointments(): Response
+    public function historyTranscript(int $id): JsonResponse
     {
-        $rows = VoiceAppointment::query()
-            ->where('organization_id', $this->orgId())
-            ->with(['contact:id,name,company,phone_e164', 'session:id,summary,interest_score'])
-            ->orderByDesc('starts_at')
-            ->limit(200)
-            ->get()
-            ->map(fn (VoiceAppointment $a) => [
-                'id' => $a->id,
-                'name' => $a->prospect_name ?: $a->contact?->name,
-                'company' => $a->contact?->company,
-                'phone' => $a->contact?->phone_e164,
-                'email' => $a->prospect_email,
-                'starts_at' => $a->starts_at->toIso8601String(),
-                'status' => $a->status,
-                'meeting_url' => $a->meeting_url,
-                'summary' => $a->session?->summary,
-                'interest_score' => $a->session?->interest_score,
-            ]);
+        $session = VoiceCallSession::query()->where('organization_id', $this->orgId())->findOrFail($id);
 
-        return Inertia::render('crm/AiCalling/Appointments', ['appointments' => $rows]);
+        return response()->json(['transcript' => (string) $session->transcript]);
+    }
+
+    public function appointments(Request $request): Response|RedirectResponse
+    {
+        $all = VoiceAppointment::query()->where('organization_id', $this->orgId());
+        $upcoming = (clone $all)->where('starts_at', '>=', now());
+        $earlier = (clone $all)->where('starts_at', '<', now());
+
+        $counts = [
+            'upcoming' => (clone $upcoming)->count(),
+            'confirmed' => (clone $upcoming)->where('status', 'confirmed')->count(),
+            'earlier' => (clone $earlier)->count(),
+        ];
+        $when = $request->query('when');
+        if (! in_array($when, ['upcoming', 'earlier'], true)) {
+            $when = ! $counts['upcoming'] && $counts['earlier'] ? 'earlier' : 'upcoming';
+        }
+
+        // Soonest first for what is coming, newest first for what is over.
+        $rows = ($when === 'upcoming' ? $upcoming->orderBy('starts_at') : $earlier->orderByDesc('starts_at'))
+            ->orderByDesc('id')
+            ->with(['contact:id,name,company,phone_e164', 'session:id,summary,interest_score'])
+            ->paginate(self::PER_PAGE['appointments'])
+            ->withQueryString();
+        // Appointments move to "earlier" as time passes, which can empty the last page.
+        if ($rows->isEmpty() && $rows->currentPage() > 1) {
+            return redirect($rows->url($rows->lastPage()));
+        }
+        $rows->through(fn (VoiceAppointment $a) => [
+            'id' => $a->id,
+            'name' => $a->prospect_name ?: $a->contact?->name,
+            'company' => $a->contact?->company,
+            'phone' => $a->contact?->phone_e164,
+            'email' => $a->prospect_email,
+            'starts_at' => $a->starts_at->toIso8601String(),
+            'status' => $a->status,
+            'meeting_url' => $a->meeting_url,
+            'summary' => $a->session?->summary,
+            'interest_score' => $a->session?->interest_score,
+        ]);
+
+        return Inertia::render('crm/AiCalling/Appointments', ['appointments' => $rows, 'when' => $when, 'counts' => $counts]);
     }
 
     public function activity(Request $request): Response
@@ -693,7 +745,7 @@ class AiCallingWebController extends Controller
             ->when(in_array($severity, ['info', 'warning', 'error'], true), fn ($q) => $q->where('severity', $severity))
             ->with('user:id,name')
             ->latest('id')
-            ->paginate(30)
+            ->paginate(self::PER_PAGE['activity'])
             ->withQueryString()
             ->through(fn ($l) => [
                 'id' => $l->id,

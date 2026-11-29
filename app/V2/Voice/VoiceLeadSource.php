@@ -9,6 +9,7 @@ use App\Models\V2OutreachImportLead;
 use App\V2\Outreach\OutreachLeadContactResolver;
 use App\V2\Services\LeadListService;
 use Generator;
+use Illuminate\Support\Facades\DB;
 
 /**
  * People with phone numbers in the lead lists this app collected (LinkedIn,
@@ -19,6 +20,10 @@ class VoiceLeadSource
 {
     public const MAX_PER_ADD = 5000;
 
+    public const LISTS_PER_PAGE = 20;
+
+    public const PEOPLE_PER_PAGE = 50;
+
     public function __construct(
         private readonly LeadListService $leadLists,
         private readonly OutreachLeadContactResolver $resolver,
@@ -26,14 +31,24 @@ class VoiceLeadSource
     ) {}
 
     /**
-     * Every list with how many people can be called. Lists with someone to call come first.
+     * A page of lists with how many people in each can be called. Lists holding numbers
+     * come first, and people are only counted for the lists on the page asked for.
      *
-     * @return list<array{list_id: string, src: string, name: string, source: string, total: int, ready: int, no_code: int}>
+     * @return array{lists: list<array{list_id: string, src: string, name: string, source: string, total: int, ready: int, no_code: int}>, more: bool}
      */
-    public function lists(int $userId): array
+    public function lists(int $userId, string $search = '', int $page = 1): array
     {
-        $lists = $this->ownLists($userId);
+        $search = trim($search);
+        $matching = collect($this->ownLists($userId))
+            ->filter(fn (array $l) => $search === '' || mb_stripos($l['list_name'].' '.$l['source'], $search) !== false);
         $overlay = $this->overlayPhones($userId);
+        $withNumbers = $this->listsWithNumbers($matching->all(), $overlay);
+
+        $lists = $matching
+            ->sortByDesc(fn (array $l) => isset($withNumbers[$l['src'].':'.$l['list_id']]))
+            ->forPage($page, self::LISTS_PER_PAGE)
+            ->values()
+            ->all();
 
         $counts = [];
         foreach (collect($lists)->groupBy('src') as $src => $group) {
@@ -44,7 +59,7 @@ class VoiceLeadSource
             }
         }
 
-        return collect($lists)
+        $shown = collect($lists)
             ->map(fn (array $list) => [
                 'list_id' => $list['list_id'],
                 'src' => $list['src'],
@@ -55,22 +70,25 @@ class VoiceLeadSource
             ->sortByDesc(fn (array $list) => $list['ready'] > 0)
             ->values()
             ->all();
+
+        return ['lists' => $shown, 'more' => $matching->count() > $page * self::LISTS_PER_PAGE];
     }
 
     /**
-     * The people in one list who have a number, for picking them one by one.
+     * One page of the people in a list who have a number, for picking them one by one.
      *
-     * @return array{people: list<array{id: int, name: ?string, company: ?string, job_title: ?string, number: string, ready: bool}>, more: bool}
+     * @param  int  $after  the "next" value of the page before
+     * @return array{people: list<array{id: int, name: ?string, company: ?string, job_title: ?string, number: string, ready: bool}>, next: ?int}
      */
-    public function listPeople(int $userId, string $listId, string $src, int $limit = 1000): array
+    public function listPeople(int $userId, string $listId, string $src, string $search = '', int $after = 0): array
     {
         $list = $this->ownList($this->ownLists($userId), $listId, $src);
         abort_unless($list !== null, 404);
 
         $people = [];
-        foreach ($this->people([$list], $src, $this->overlayPhones($userId)) as $person) {
-            if (count($people) === $limit) {
-                return ['people' => $people, 'more' => true];
+        foreach ($this->people([$list], $src, $this->overlayPhones($userId), [], $search, $after) as $person) {
+            if (count($people) === self::PEOPLE_PER_PAGE) {
+                return ['people' => $people, 'next' => $people[self::PEOPLE_PER_PAGE - 1]['id']];
             }
             $people[] = [
                 'id' => $person['id'],
@@ -82,14 +100,14 @@ class VoiceLeadSource
             ];
         }
 
-        return ['people' => $people, 'more' => false];
+        return ['people' => $people, 'next' => null];
     }
 
     /**
      * Turn a choice of whole lists and single people into rows ready to import,
      * one per phone number. Stops just past MAX_PER_ADD so the caller can refuse.
      *
-     * @param  list<array{list_id: string, src: string, select_all?: bool, lead_ids?: list<int>}>  $choices
+     * @param  list<array{list_id: string, src: string, select_all?: bool, lead_ids?: list<int>, excluded_ids?: list<int>}>  $choices
      * @return array{rows: list<array{name: ?string, phone: string, company: ?string, job_title: ?string}>, no_code: int}
      */
     public function selected(int $userId, array $choices): array
@@ -109,8 +127,13 @@ class VoiceLeadSource
             if (! $all && $ids === []) {
                 continue;
             }
+            // People unticked from a whole list.
+            $excluded = $all ? array_flip(array_map('intval', $choice['excluded_ids'] ?? [])) : [];
 
             foreach ($this->people([$list], $src, $overlay, $all ? [] : $ids) as $person) {
+                if (isset($excluded[$person['id']])) {
+                    continue;
+                }
                 if ($person['phone'] === null) {
                     $noCode[$src.':'.$person['id']] = true;
 
@@ -165,15 +188,53 @@ class VoiceLeadSource
     }
 
     /**
+     * Which of these lists hold a number at all, found without reading everyone in them.
+     *
+     * @param  list<array<string, mixed>>  $lists
+     * @param  array<string, string>  $overlay
+     * @return array<string, true> "src:list_id" => true
+     */
+    private function listsWithNumbers(array $lists, array $overlay): array
+    {
+        $found = [];
+        foreach (collect($lists)->groupBy('src') as $src => $group) {
+            [$query, $listColumn, $phoneColumn, $profileColumns] = match ($src) {
+                'aud' => [AudienceList::query(), 'audience_id', 'con_phone', ['con_public_identifier', 'con_id']],
+                'sn' => [SnLead::query(), 'sn_list_id', 'phone', ['lid', 'sn_lid']],
+                default => [V2OutreachImportLead::query(), 'import_list_id', 'phone', []],
+            };
+            // Spreadsheet rows point at a list by its row id, the others by the list's own id.
+            $listIds = $group->pluck('list_id', $src === 'csv' ? 'id' : 'list_id')->all();
+
+            $query->whereIn($listColumn, array_keys($listIds))->where(function ($q) use ($phoneColumn, $profileColumns, $overlay) {
+                $q->where(fn ($filled) => $filled->whereNotNull($phoneColumn)->where($phoneColumn, '!=', ''));
+                foreach ($profileColumns as $column) {
+                    foreach (array_chunk(array_map('strval', array_keys($overlay)), 1000) as $keys) {
+                        $q->orWhereIn(DB::raw("LOWER({$column})"), $keys);
+                    }
+                }
+            });
+
+            foreach ($query->distinct()->pluck($listColumn) as $id) {
+                $found[$src.':'.$listIds[$id]] = true;
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * Everyone in these lists (all from one source) who has some phone number.
      * "phone" is null when the number has no country code, as we never guess one.
      *
      * @param  list<array<string, mixed>>  $lists
      * @param  array<string, string>  $overlay
      * @param  list<int>  $ids  limit to these people
+     * @param  string  $search  every word must appear in the name, company, job title or number
+     * @param  int  $after  only people after this one, in the order they are read
      * @return Generator<int, array{list_id: string, id: int, name: ?string, company: ?string, job_title: ?string, number: string, phone: ?string}>
      */
-    private function people(array $lists, string $src, array $overlay, array $ids = []): Generator
+    private function people(array $lists, string $src, array $overlay, array $ids = [], string $search = '', int $after = 0): Generator
     {
         $listIds = array_column($lists, 'list_id');
 
@@ -194,10 +255,29 @@ class VoiceLeadSource
         if ($ids !== []) {
             $query->whereIn('id', $ids);
         }
+        if ($after > 0) {
+            $query->where('id', '>', $after);
+        }
+
+        $searched = match ($src) {
+            'aud' => ['con_first_name', 'con_last_name', 'con_company_name', 'con_job_title', 'con_phone'],
+            'sn' => ['first_name', 'last_name', 'headline', 'phone'],
+            default => ['full_name', 'phone'],
+        };
+        foreach (preg_split('/\s+/', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [] as $word) {
+            $query->where(function ($q) use ($searched, $src, $word) {
+                foreach ($searched as $column) {
+                    $q->orWhere($column, 'like', "%{$word}%");
+                }
+                if ($src === 'sn') {
+                    $q->orWhereHas('company', fn ($company) => $company->where('company_name', 'like', "%{$word}%"));
+                }
+            });
+        }
 
         $importHashes = array_column($lists, 'list_id', 'id');
 
-        foreach ($query->lazyById(1000) as $row) {
+        foreach ($query->lazyById(500) as $row) {
             $number = trim((string) $row->{$phoneColumn});
             if ($number === '' && $src !== 'csv') {
                 $profile = $src === 'aud' ? ($row->con_public_identifier ?: $row->con_id) : ($row->lid ?: $row->sn_lid);

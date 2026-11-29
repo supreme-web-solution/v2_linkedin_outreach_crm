@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 import AgentForm from '@/components/ai-calling/AgentForm.vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
+import PageLinks from '@/components/ai-calling/PageLinks.vue';
 import StatusPill from '@/components/ai-calling/StatusPill.vue';
 import TestCallDialog from '@/components/ai-calling/TestCallDialog.vue';
 import { Button } from '@/components/ui/button';
@@ -59,7 +60,13 @@ type Agent = SavedAgentSettings & {
 };
 
 const props = defineProps<{
-    agents: Agent[];
+    agents: {
+        data: Agent[];
+        total: number;
+        links: { url: string | null; label: string; active: boolean }[];
+    };
+    /** Every published agent, whichever page it is on. */
+    published: { id: number; name: string; template?: string }[];
     templates: Record<string, VoiceTemplate>;
     voices: VoiceChoice[];
     default_voice_sample: string | null;
@@ -73,7 +80,7 @@ const voiceName = (id: string | null) =>
         ? 'Default voice'
         : (props.voices.find((v) => v.id === id)?.name ?? 'Chosen voice');
 
-const showForm = ref(props.agents.length === 0);
+const showForm = ref(props.agents.total === 0);
 const form = useForm(agentSettings(props.templates));
 
 function submit() {
@@ -168,9 +175,6 @@ function remove() {
     });
 }
 
-const published = computed(() =>
-    props.agents.filter((a) => a.status === 'published'),
-);
 const testOpen = ref(false);
 const testAgent = ref<number>();
 
@@ -200,7 +204,7 @@ const needsPublish = (a: Agent) =>
                 <Bot class="size-6" /> Voice Agents
             </h1>
             <Button
-                v-if="agents.length"
+                v-if="agents.total"
                 :variant="showForm ? 'outline' : 'default'"
                 @click="showForm = !showForm"
             >
@@ -235,7 +239,7 @@ const needsPublish = (a: Agent) =>
         </form>
 
         <EmptyState
-            v-if="!agents.length && !showForm"
+            v-if="!agents.total && !showForm"
             :icon="Bot"
             title="Create your first voice agent"
             description="Pick a caller, name it and publish."
@@ -245,11 +249,11 @@ const needsPublish = (a: Agent) =>
             >
         </EmptyState>
 
-        <section v-if="agents.length">
+        <section v-if="agents.total">
             <h2 class="mb-3 text-lg font-semibold">Your agents</h2>
             <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <article
-                    v-for="a in agents"
+                    v-for="a in agents.data"
                     :key="a.id"
                     class="relative flex flex-col overflow-hidden rounded-2xl border bg-card p-4 shadow-sm transition hover:shadow-lg"
                 >
@@ -325,6 +329,7 @@ const needsPublish = (a: Agent) =>
                     </div>
                 </article>
             </div>
+            <PageLinks :links="agents.links" />
         </section>
 
         <TestCallDialog

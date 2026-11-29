@@ -8,6 +8,7 @@ import PageLinks from '@/components/ai-calling/PageLinks.vue';
 import StatusPill from '@/components/ai-calling/StatusPill.vue';
 import AppSelect from '@/components/ui/AppSelect.vue';
 import { Button } from '@/components/ui/button';
+import { jsonRequest } from '@/lib/jsonRequest';
 import { voiceAvatar } from '@/lib/voiceAgents';
 import {
     ChevronDown,
@@ -45,7 +46,7 @@ interface Row {
     next_action: string | null;
     main_problem: string | null;
     objections: string | null;
-    transcript: string | null;
+    has_transcript: boolean;
     created_at: string;
 }
 
@@ -58,6 +59,35 @@ const props = defineProps<{
 }>();
 
 const open = ref<number | null>(null);
+
+/** Transcripts are long, so each is fetched the first time its call is opened. */
+const transcripts = ref<Record<number, string>>({});
+const failed = ref<Record<number, string>>({});
+
+async function loadTranscript(id: number) {
+    delete failed.value[id];
+    const res = await jsonRequest<{ transcript: string }>(
+        `/ai-calling/history/${id}/transcript`,
+    );
+
+    if (res.ok) {
+        transcripts.value[id] = res.data.transcript;
+    } else {
+        failed.value[id] = res.message;
+    }
+}
+
+function toggle(s: Row) {
+    open.value = open.value === s.id ? null : s.id;
+
+    if (
+        open.value === s.id &&
+        s.has_transcript &&
+        transcripts.value[s.id] === undefined
+    ) {
+        loadTranscript(s.id);
+    }
+}
 const outcomes = [
     'interested',
     'appointment_booked',
@@ -220,7 +250,7 @@ function turns(transcript: string) {
                     type="button"
                     class="flex w-full flex-wrap items-center gap-3 p-4 text-left transition hover:bg-muted/40"
                     :aria-expanded="open === s.id"
-                    @click="open = open === s.id ? null : s.id"
+                    @click="toggle(s)"
                 >
                     <img
                         :src="voiceAvatar(s.agent_template ?? undefined)"
@@ -295,18 +325,38 @@ function turns(transcript: string) {
                             {{ i.text }}
                         </div>
                     </div>
-                    <div v-if="s.transcript">
+                    <div v-if="s.has_transcript">
                         <div
                             class="mb-2 text-xs font-semibold text-muted-foreground"
                         >
                             Transcript
                         </div>
+                        <p
+                            v-if="failed[s.id]"
+                            role="alert"
+                            class="text-sm text-destructive"
+                        >
+                            {{ failed[s.id] }}
+                            <Button
+                                type="button"
+                                variant="link"
+                                class="px-1"
+                                @click="loadTranscript(s.id)"
+                                >Try again</Button
+                            >
+                        </p>
                         <div
-                            v-if="turns(s.transcript).length"
+                            v-else-if="transcripts[s.id] === undefined"
+                            role="status"
+                            aria-label="Loading the transcript"
+                            class="h-20 animate-pulse rounded-xl bg-muted"
+                        />
+                        <div
+                            v-else-if="turns(transcripts[s.id]).length"
                             class="max-h-96 space-y-2 overflow-auto rounded-xl border bg-background p-3"
                         >
                             <div
-                                v-for="(t, i) in turns(s.transcript)"
+                                v-for="(t, i) in turns(transcripts[s.id])"
                                 :key="i"
                                 class="flex"
                                 :class="
@@ -331,11 +381,11 @@ function turns(transcript: string) {
                         <pre
                             v-else
                             class="max-h-72 overflow-auto rounded-xl bg-muted p-3 text-xs whitespace-pre-wrap"
-                            >{{ s.transcript }}</pre
+                            >{{ transcripts[s.id] }}</pre
                         >
                     </div>
                     <div
-                        v-if="!s.summary && !s.transcript"
+                        v-if="!s.summary && !s.has_transcript"
                         class="text-xs text-muted-foreground"
                     >
                         {{

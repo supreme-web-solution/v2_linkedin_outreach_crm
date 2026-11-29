@@ -127,7 +127,7 @@ class AiCallingRestartTest extends TestCase
         $this->assertSame(['calling', 1], [$cc->fresh()->status, $cc->fresh()->attempts]);
         $this->assertSame(["vcc{$cc->id}-a1", "vcc{$cc->id}-a1-r1"], VoiceCallSession::query()->orderBy('id')->pluck('idempotency_key')->all());
         // The cancelled one is history, not a call that was made.
-        $this->actingAs($this->user)->get('/ai-calling/campaigns')->assertInertia(fn ($p) => $p->where('campaigns.0.calls_total', 1));
+        $this->actingAs($this->user)->get('/ai-calling/campaigns')->assertInertia(fn ($p) => $p->where('campaigns.data.0.calls_total', 1));
     }
 
     public function test_stopping_twice_in_a_row_still_leaves_the_person_callable(): void

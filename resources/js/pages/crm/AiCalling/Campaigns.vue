@@ -6,6 +6,7 @@ import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
 import HeroPanel from '@/components/ai-calling/HeroPanel.vue';
 import LeadPicker from '@/components/ai-calling/LeadPicker.vue';
 import type { LeadChoice } from '@/components/ai-calling/LeadPicker.vue';
+import PageLinks from '@/components/ai-calling/PageLinks.vue';
 import RestartCampaignDialog from '@/components/ai-calling/RestartCampaignDialog.vue';
 import StatusPill from '@/components/ai-calling/StatusPill.vue';
 import TestCallDialog from '@/components/ai-calling/TestCallDialog.vue';
@@ -69,7 +70,11 @@ interface Campaign {
 }
 
 const props = defineProps<{
-    campaigns: Campaign[];
+    campaigns: {
+        data: Campaign[];
+        total: number;
+        links: { url: string | null; label: string; active: boolean }[];
+    };
     agents: {
         id: number;
         name: string;
@@ -85,7 +90,7 @@ const props = defineProps<{
 const ready = computed(
     () => props.agents.length > 0 && props.numbers.length > 0,
 );
-const showForm = ref(props.campaigns.length === 0);
+const showForm = ref(props.campaigns.total === 0);
 /** The saved time zone if there is one, otherwise the one this computer is in. */
 const startingZone =
     [
@@ -176,7 +181,7 @@ const restartId = ref<number>();
 const restartOpen = ref(false);
 // Looked up by id so the window shows the latest counts.
 const restarting = computed(
-    () => props.campaigns.find((c) => c.id === restartId.value) ?? null,
+    () => props.campaigns.data.find((c) => c.id === restartId.value) ?? null,
 );
 
 function restart(c: Campaign) {
@@ -268,7 +273,7 @@ const chip = (active: boolean) => [
                     <PhoneCall class="size-4" /> Test call
                 </Button>
                 <Button
-                    v-if="campaigns.length"
+                    v-if="campaigns.total"
                     :variant="showForm ? 'outline' : 'default'"
                     @click="showForm = !showForm"
                 >
@@ -571,7 +576,7 @@ const chip = (active: boolean) => [
         </form>
 
         <HeroPanel
-            v-if="!campaigns.length && !showForm && ready"
+            v-if="!campaigns.total && !showForm && ready"
             title="Launch your first campaign"
             text="Pick a caller, choose who to call from your leads, and start."
         >
@@ -582,11 +587,11 @@ const chip = (active: boolean) => [
             </template>
         </HeroPanel>
 
-        <section v-if="campaigns.length">
+        <section v-if="campaigns.total">
             <h2 class="mb-3 text-lg font-semibold">Your campaigns</h2>
             <div class="space-y-4">
                 <article
-                    v-for="c in campaigns"
+                    v-for="c in campaigns.data"
                     :key="c.id"
                     class="relative overflow-hidden rounded-2xl border bg-card p-5 shadow-sm transition hover:shadow-md"
                 >
@@ -720,6 +725,7 @@ const chip = (active: boolean) => [
                     </div>
                 </article>
             </div>
+            <PageLinks :links="campaigns.links" />
         </section>
 
         <AddPeopleDialog v-model:open="addOpen" :campaign="addingTo" />

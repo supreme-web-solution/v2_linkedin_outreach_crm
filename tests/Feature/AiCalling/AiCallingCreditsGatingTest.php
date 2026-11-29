@@ -100,7 +100,7 @@ class AiCallingCreditsGatingTest extends TestCase
         $props = $this->actingAs($user)->get('/ai-calling/credits')->assertOk()->viewData('page')['props'];
 
         $this->assertSame(40.0, (float) $props['usage']['balance']);
-        $this->assertSame(['Mine'], collect($props['ledger'])->pluck('description')->all());
+        $this->assertSame(['Mine'], collect($props['ledger']['data'])->pluck('description')->all());
     }
 
     public function test_admin_can_grant_and_correct_credits_but_others_cannot(): void

@@ -103,7 +103,7 @@ class AiCallingWebTest extends TestCase
         $this->actingAs($this->user)->post('/ai-calling/agents', $settings)->assertSessionHasNoErrors();
         $agent = VoiceAgent::query()->firstOrFail();
         $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish")->assertSessionHas('success');
-        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.0.unpublished_changes', false));
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.data.0.unpublished_changes', false));
 
         $this->actingAs($this->user)->put("/ai-calling/agents/{$agent->id}", ['name' => 'Sara', 'opening_line' => '', 'objective' => ''] + $settings)
             ->assertSessionHasNoErrors()->assertSessionHas('success');
@@ -113,10 +113,10 @@ class AiCallingWebTest extends TestCase
         $this->assertSame(VoiceAgentTemplates::get('lead_qualifier')['objective'], $agent->objective);
         $this->assertSame(VoiceAgentTemplates::get('lead_qualifier')['opening_line'], $agent->opening_line);
         $this->assertSame(1, $agent->version);
-        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.0.unpublished_changes', true));
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.data.0.unpublished_changes', true));
 
         $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish");
-        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.0.unpublished_changes', false));
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->where('agents.data.0.unpublished_changes', false));
     }
 
     public function test_agent_can_be_deleted_once_no_campaign_needs_it(): void
@@ -132,8 +132,8 @@ class AiCallingWebTest extends TestCase
         $this->actingAs($this->user)->delete("/ai-calling/agents/{$agent->id}")->assertSessionHas('success');
 
         // Gone from the app, while the finished campaign survives and still names it.
-        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->has('agents', 0));
-        $this->actingAs($this->user)->get('/ai-calling/campaigns')->assertInertia(fn ($p) => $p->has('agents', 0)->where('campaigns.0.agent.name', 'Sarah'));
+        $this->actingAs($this->user)->get('/ai-calling/agents')->assertInertia(fn ($p) => $p->has('agents.data', 0));
+        $this->actingAs($this->user)->get('/ai-calling/campaigns')->assertInertia(fn ($p) => $p->has('agents', 0)->where('campaigns.data.0.agent.name', 'Sarah'));
         $this->actingAs($this->user)->post("/ai-calling/agents/{$agent->id}/publish")->assertNotFound();
         $this->actingAs($this->user)->delete("/ai-calling/agents/{$agent->id}")->assertNotFound();
         $this->actingAs($this->user)->post('/ai-calling/campaigns', ['agent_id' => $agent->id])->assertSessionHasErrors('agent_id');

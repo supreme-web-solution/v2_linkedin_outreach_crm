@@ -3,6 +3,7 @@ import { Head } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
 import HeroPanel from '@/components/ai-calling/HeroPanel.vue';
+import PageLinks from '@/components/ai-calling/PageLinks.vue';
 import StatCard from '@/components/ai-calling/StatCard.vue';
 import { Button } from '@/components/ui/button';
 import EmptyState from '@/components/ui/EmptyState.vue';
@@ -44,7 +45,10 @@ const props = defineProps<{
         low: boolean;
         unlimited: boolean;
     };
-    ledger: Row[];
+    ledger: {
+        data: Row[];
+        links: { url: string | null; label: string; active: boolean }[];
+    };
     rates: {
         credit_value_cents: number;
         low_balance: number;
@@ -198,7 +202,7 @@ const fmt = (n: number) =>
 
         <h2 class="mt-6 mb-3 text-lg font-semibold">Recent activity</h2>
         <EmptyState
-            v-if="!ledger.length"
+            v-if="!ledger.data.length"
             :icon="Coins"
             title="No usage yet"
             description="Calls and any credit top-ups will be listed here."
@@ -208,7 +212,7 @@ const fmt = (n: number) =>
             class="divide-y overflow-hidden rounded-2xl border bg-card shadow-sm"
         >
             <li
-                v-for="r in ledger"
+                v-for="r in ledger.data"
                 :key="r.id"
                 class="flex items-center gap-3 p-4 text-sm transition hover:bg-muted/40"
             >
@@ -239,5 +243,6 @@ const fmt = (n: number) =>
                 </div>
             </li>
         </ul>
+        <PageLinks :links="ledger.links" preserve-scroll />
     </div>
 </template>

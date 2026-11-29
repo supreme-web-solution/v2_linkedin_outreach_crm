@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AppSelectionCheckbox from '@/components/AppSelectionCheckbox.vue';
 import { Button } from '@/components/ui/button';
 import { jsonRequest } from '@/lib/jsonRequest';
@@ -11,6 +11,8 @@ export interface LeadChoice {
     src: string;
     select_all: boolean;
     lead_ids: number[];
+    /** People unticked from a whole list, who may be on pages not loaded yet. */
+    excluded_ids: number[];
 }
 
 interface LeadList {
@@ -34,121 +36,221 @@ interface Person {
 
 const model = defineModel<LeadChoice[]>({ required: true });
 
+// Lists arrive a page at a time, and searching asks the server.
 const lists = ref<LeadList[]>([]);
+const page = ref(1);
+const moreLists = ref(false);
 const loading = ref(true);
+const loadingMore = ref(false);
 const error = ref('');
 const search = ref('');
+// Every list seen so far, so choices still count while a search hides them.
+const known = ref<Record<string, LeadList>>({});
+// Only the answer to the latest question is used.
+let listRound = 0;
 
-async function load() {
-    loading.value = true;
+const keyOf = (l: { list_id: string; src: string }) => `${l.src}:${l.list_id}`;
+
+async function load(next = 1) {
+    const round = ++listRound;
+    loadingMore.value = true;
     error.value = '';
-    const res = await jsonRequest<{ lists: LeadList[] }>(
-        '/ai-calling/lead-lists',
+    const query = new URLSearchParams({
+        search: search.value.trim(),
+        page: String(next),
+    });
+    const res = await jsonRequest<{ lists: LeadList[]; more: boolean }>(
+        `/ai-calling/lead-lists?${query}`,
     );
-    loading.value = false;
 
-    if (res.ok) {
-        lists.value = res.data.lists;
-    } else {
+    if (round !== listRound) {
+        return;
+    }
+
+    loading.value = false;
+    loadingMore.value = false;
+
+    if (!res.ok) {
         error.value = res.message;
+
+        return;
+    }
+
+    lists.value =
+        next === 1 ? res.data.lists : [...lists.value, ...res.data.lists];
+    page.value = next;
+    moreLists.value = res.data.more;
+
+    for (const l of res.data.lists) {
+        known.value[keyOf(l)] = l;
     }
 }
 
-onMounted(load);
+onMounted(() => load());
 
-const keyOf = (l: { list_id: string; src: string }) => `${l.src}:${l.list_id}`;
-const matches = (text: string, query: string) =>
-    text.toLowerCase().includes(query.trim().toLowerCase());
-const shown = computed(() =>
-    lists.value.filter((l) => matches(`${l.name} ${l.source}`, search.value)),
+let listTimer: ReturnType<typeof setTimeout> | undefined;
+watch(search, () => {
+    clearTimeout(listTimer);
+    listTimer = setTimeout(() => load(), 300);
+});
+
+const searchable = computed(
+    () => !!search.value || moreLists.value || lists.value.length > 5,
 );
-const anyReady = computed(() => lists.value.some((l) => l.ready > 0));
+const noneReady = computed(
+    () =>
+        !search.value &&
+        !moreLists.value &&
+        !lists.value.some((l) => l.ready > 0),
+);
 
 const choiceFor = (l: LeadList) =>
     model.value.find((c) => keyOf(c) === keyOf(l));
 const countFor = (l: LeadList) => {
     const choice = choiceFor(l);
 
-    return !choice ? 0 : choice.select_all ? l.ready : choice.lead_ids.length;
+    if (!choice) {
+        return 0;
+    }
+
+    return choice.select_all
+        ? Math.max(0, l.ready - choice.excluded_ids.length)
+        : choice.lead_ids.length;
 };
 const total = computed(() =>
-    lists.value.reduce((sum, l) => sum + countFor(l), 0),
-);
+    model.value.reduce((sum, c) => {
+        const list = known.value[keyOf(c)];
 
-function setChoice(l: LeadList, selectAll: boolean, ids: number[]) {
+        return sum + (list ? countFor(list) : c.lead_ids.length);
+    }, 0),
+);
+const partly = (l: LeadList) => {
+    const choice = choiceFor(l);
+
+    return !!choice && (!choice.select_all || choice.excluded_ids.length > 0);
+};
+
+function setChoice(
+    l: LeadList,
+    selectAll: boolean,
+    ids: number[],
+    excluded: number[] = [],
+) {
     const others = model.value.filter((c) => keyOf(c) !== keyOf(l));
-    model.value =
-        selectAll || ids.length
-            ? [
-                  ...others,
-                  {
-                      list_id: l.list_id,
-                      src: l.src,
-                      select_all: selectAll,
-                      lead_ids: selectAll ? [] : ids,
-                  },
-              ]
-            : others;
+    const nobody = selectAll ? excluded.length >= l.ready : !ids.length;
+    model.value = nobody
+        ? others
+        : [
+              ...others,
+              {
+                  list_id: l.list_id,
+                  src: l.src,
+                  select_all: selectAll,
+                  lead_ids: selectAll ? [] : ids,
+                  excluded_ids: selectAll ? excluded : [],
+              },
+          ];
 }
 
 const toggleList = (l: LeadList) => setChoice(l, !choiceFor(l)?.select_all, []);
 
-// One list can be opened to choose people one by one.
+// One list can be opened to choose people one by one, a page at a time.
 const openKey = ref('');
-const people = ref<Record<string, Person[]>>({});
-const truncated = ref<Record<string, boolean>>({});
+const openList = ref<LeadList>();
+const people = ref<Person[]>([]);
+const after = ref<number | null>(null);
+const loadingPeople = ref(false);
 const peopleError = ref('');
 const personSearch = ref('');
+let peopleRound = 0;
 
-async function open(l: LeadList) {
-    const key = keyOf(l);
-    openKey.value = openKey.value === key ? '' : key;
-    personSearch.value = '';
-    peopleError.value = '';
+async function loadPeople(from = 0) {
+    const l = openList.value;
 
-    if (!openKey.value || people.value[key]) {
+    if (!l) {
         return;
     }
 
-    const query = new URLSearchParams({ list_id: l.list_id, src: l.src });
-    const res = await jsonRequest<{ people: Person[]; more: boolean }>(
+    const round = ++peopleRound;
+    loadingPeople.value = true;
+    peopleError.value = '';
+    const query = new URLSearchParams({
+        list_id: l.list_id,
+        src: l.src,
+        search: personSearch.value.trim(),
+        after: String(from),
+    });
+    const res = await jsonRequest<{ people: Person[]; next: number | null }>(
         `/ai-calling/lead-lists/people?${query}`,
     );
 
-    if (res.ok) {
-        people.value[key] = res.data.people;
-        truncated.value[key] = res.data.more;
-    } else {
-        peopleError.value = res.message;
+    if (round !== peopleRound) {
+        return;
     }
+
+    loadingPeople.value = false;
+
+    if (!res.ok) {
+        peopleError.value = res.message;
+
+        return;
+    }
+
+    people.value = from
+        ? [...people.value, ...res.data.people]
+        : res.data.people;
+    after.value = res.data.next;
 }
 
-const shownPeople = (l: LeadList) =>
-    (people.value[keyOf(l)] ?? []).filter((p) =>
-        matches(
-            `${p.name ?? ''} ${p.company ?? ''} ${p.number}`,
-            personSearch.value,
-        ),
-    );
-const picked = (l: LeadList, p: Person) =>
-    p.ready &&
-    !!(choiceFor(l)?.select_all || choiceFor(l)?.lead_ids.includes(p.id));
+let personTimer: ReturnType<typeof setTimeout> | undefined;
+
+function open(l: LeadList) {
+    const key = keyOf(l);
+    openKey.value = openKey.value === key ? '' : key;
+    openList.value = openKey.value ? l : undefined;
+    clearTimeout(personTimer);
+    personSearch.value = '';
+    peopleError.value = '';
+    people.value = [];
+    after.value = null;
+    loadPeople();
+}
+
+function searchPeople() {
+    clearTimeout(personTimer);
+    peopleRound++;
+    loadingPeople.value = true;
+    personTimer = setTimeout(() => loadPeople(), 300);
+}
+
+onBeforeUnmount(() => {
+    clearTimeout(listTimer);
+    clearTimeout(personTimer);
+});
+
+const picked = (l: LeadList, p: Person) => {
+    const choice = choiceFor(l);
+
+    if (!p.ready || !choice) {
+        return false;
+    }
+
+    return choice.select_all
+        ? !choice.excluded_ids.includes(p.id)
+        : choice.lead_ids.includes(p.id);
+};
+
+const toggled = (ids: number[], id: number) =>
+    ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
 
 function togglePerson(l: LeadList, p: Person) {
     const choice = choiceFor(l);
-    // Unticking one person of a whole list turns it into a list of the others.
-    const ids = choice?.select_all
-        ? (people.value[keyOf(l)] ?? []).filter((x) => x.ready).map((x) => x.id)
-        : [...(choice?.lead_ids ?? [])];
-    const at = ids.indexOf(p.id);
 
-    if (at >= 0) {
-        ids.splice(at, 1);
+    if (choice?.select_all) {
+        setChoice(l, true, [], toggled(choice.excluded_ids, p.id));
     } else {
-        ids.push(p.id);
+        setChoice(l, false, toggled(choice?.lead_ids ?? [], p.id));
     }
-
-    setChoice(l, false, ids);
 }
 
 const field =
@@ -170,15 +272,19 @@ const field =
             />
         </div>
 
-        <div v-else-if="error" role="alert" class="text-sm text-destructive">
+        <div
+            v-else-if="error && !lists.length"
+            role="alert"
+            class="text-sm text-destructive"
+        >
             {{ error }}
-            <Button type="button" variant="link" class="px-1" @click="load"
+            <Button type="button" variant="link" class="px-1" @click="load()"
                 >Try again</Button
             >
         </div>
 
         <div
-            v-else-if="!lists.length"
+            v-else-if="!lists.length && !search"
             class="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed p-6 text-center"
         >
             <Users class="size-6 text-primary" />
@@ -190,7 +296,7 @@ const field =
 
         <template v-else>
             <p
-                v-if="!anyReady"
+                v-if="noneReady"
                 class="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
             >
                 No list has a number we can call yet.
@@ -199,7 +305,7 @@ const field =
                 >
                 and use Enrich to find phone numbers.
             </p>
-            <div v-if="lists.length > 5" class="relative mb-2">
+            <div v-if="searchable" class="relative mb-2">
                 <Search
                     class="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
                 />
@@ -215,7 +321,7 @@ const field =
 
             <ul class="max-h-80 space-y-2 overflow-y-auto pr-1">
                 <li
-                    v-for="l in shown"
+                    v-for="l in lists"
                     :key="keyOf(l)"
                     class="rounded-xl border transition"
                     :class="
@@ -229,11 +335,11 @@ const field =
                             type="button"
                             role="checkbox"
                             :aria-checked="
-                                choiceFor(l)?.select_all
-                                    ? true
-                                    : countFor(l)
+                                !countFor(l)
+                                    ? false
+                                    : partly(l)
                                       ? 'mixed'
-                                      : false
+                                      : true
                             "
                             :disabled="!l.ready"
                             class="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-not-allowed disabled:opacity-55"
@@ -269,11 +375,7 @@ const field =
                             :aria-expanded="openKey === keyOf(l)"
                             @click="open(l)"
                         >
-                            {{
-                                countFor(l) && !choiceFor(l)?.select_all
-                                    ? `${countFor(l)} chosen`
-                                    : 'Choose'
-                            }}
+                            {{ partly(l) ? `${countFor(l)} chosen` : 'Choose' }}
                             <ChevronDown
                                 class="size-4 transition-transform"
                                 :class="{ 'rotate-180': openKey === keyOf(l) }"
@@ -282,87 +384,120 @@ const field =
                     </div>
 
                     <div v-if="openKey === keyOf(l)" class="border-t p-2.5">
+                        <div class="relative mb-2">
+                            <Search
+                                class="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
+                            />
+                            <input
+                                v-model="personSearch"
+                                type="search"
+                                placeholder="Search people"
+                                aria-label="Search people"
+                                :class="field"
+                                @input="searchPeople"
+                                @keydown.enter.prevent
+                            />
+                        </div>
+                        <ul class="max-h-52 overflow-y-auto">
+                            <li v-for="p in people" :key="p.id">
+                                <button
+                                    type="button"
+                                    role="checkbox"
+                                    :aria-checked="picked(l, p)"
+                                    :disabled="!p.ready"
+                                    class="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-55"
+                                    @click="togglePerson(l, p)"
+                                >
+                                    <AppSelectionCheckbox
+                                        size="sm"
+                                        :checked="picked(l, p)"
+                                    />
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block truncate text-sm">{{
+                                            p.name ?? p.number
+                                        }}</span>
+                                        <span
+                                            v-if="p.company || p.job_title"
+                                            class="block truncate text-xs text-muted-foreground"
+                                            >{{
+                                                [p.job_title, p.company]
+                                                    .filter(Boolean)
+                                                    .join(' · ')
+                                            }}</span
+                                        >
+                                    </span>
+                                    <span
+                                        class="shrink-0 text-right text-xs text-muted-foreground"
+                                    >
+                                        {{ p.number }}
+                                        <span
+                                            v-if="!p.ready"
+                                            class="block text-amber-600 dark:text-amber-400"
+                                            >No country code</span
+                                        >
+                                    </span>
+                                </button>
+                            </li>
+                            <li v-if="after && !loadingPeople">
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    class="mt-1 w-full"
+                                    @click="loadPeople(after)"
+                                    >Load more people</Button
+                                >
+                            </li>
+                        </ul>
                         <p
                             v-if="peopleError"
                             role="alert"
                             class="text-sm text-destructive"
                         >
                             {{ peopleError }}
+                            <Button
+                                type="button"
+                                variant="link"
+                                class="px-1"
+                                @click="loadPeople(after ?? 0)"
+                                >Try again</Button
+                            >
                         </p>
                         <p
-                            v-else-if="!people[keyOf(l)]"
-                            class="text-sm text-muted-foreground"
+                            v-else-if="loadingPeople"
+                            role="status"
+                            class="py-1 text-sm text-muted-foreground"
                         >
                             Loading…
                         </p>
-                        <template v-else>
-                            <div class="relative mb-2">
-                                <Search
-                                    class="pointer-events-none absolute top-2.5 left-3 size-4 text-muted-foreground"
-                                />
-                                <input
-                                    v-model="personSearch"
-                                    type="search"
-                                    placeholder="Search people"
-                                    aria-label="Search people"
-                                    :class="field"
-                                    @keydown.enter.prevent
-                                />
-                            </div>
-                            <ul class="max-h-52 overflow-y-auto">
-                                <li v-for="p in shownPeople(l)" :key="p.id">
-                                    <button
-                                        type="button"
-                                        role="checkbox"
-                                        :aria-checked="picked(l, p)"
-                                        :disabled="!p.ready"
-                                        class="flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-55"
-                                        @click="togglePerson(l, p)"
-                                    >
-                                        <AppSelectionCheckbox
-                                            size="sm"
-                                            :checked="picked(l, p)"
-                                        />
-                                        <span class="min-w-0 flex-1">
-                                            <span
-                                                class="block truncate text-sm"
-                                                >{{ p.name ?? p.number }}</span
-                                            >
-                                            <span
-                                                v-if="p.company || p.job_title"
-                                                class="block truncate text-xs text-muted-foreground"
-                                                >{{
-                                                    [p.job_title, p.company]
-                                                        .filter(Boolean)
-                                                        .join(' · ')
-                                                }}</span
-                                            >
-                                        </span>
-                                        <span
-                                            class="shrink-0 text-right text-xs text-muted-foreground"
-                                        >
-                                            {{ p.number }}
-                                            <span
-                                                v-if="!p.ready"
-                                                class="block text-amber-600 dark:text-amber-400"
-                                                >No country code</span
-                                            >
-                                        </span>
-                                    </button>
-                                </li>
-                            </ul>
-                            <p
-                                v-if="truncated[keyOf(l)]"
-                                class="mt-2 text-xs text-muted-foreground"
-                            >
-                                Showing the first
-                                {{ people[keyOf(l)].length }}. Tick the list to
-                                add everyone.
-                            </p>
-                        </template>
+                        <p
+                            v-else-if="!people.length"
+                            class="py-1 text-sm text-muted-foreground"
+                        >
+                            Nobody found.
+                        </p>
                     </div>
                 </li>
+                <li v-if="!lists.length" class="text-sm text-muted-foreground">
+                    No list matches.
+                </li>
+                <li v-if="moreLists">
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        class="w-full"
+                        :disabled="loadingMore"
+                        @click="load(page + 1)"
+                        >{{
+                            loadingMore ? 'Loading…' : 'Load more lists'
+                        }}</Button
+                    >
+                </li>
             </ul>
+            <p v-if="error" role="alert" class="mt-2 text-sm text-destructive">
+                {{ error }}
+            </p>
             <p
                 class="mt-2 text-sm font-medium"
                 :class="total ? 'text-primary' : 'text-muted-foreground'"
