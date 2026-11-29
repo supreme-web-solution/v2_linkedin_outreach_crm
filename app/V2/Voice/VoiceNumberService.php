@@ -40,7 +40,7 @@ class VoiceNumberService
     /**
      * Numbers this workspace asked for that are not ready: waiting for approval or turned down.
      *
-     * @return list<array{e164: string, country: string, state: 'waiting'|'action'|'declined', reason: ?string, verify_url: ?string}>
+     * @return list<array{e164: string, country: string, state: 'waiting'|'action'|'setup'|'declined', reason: ?string, verify_url: ?string}>
      */
     public function pendingNumbers(int $organizationId): array
     {
@@ -48,7 +48,7 @@ class VoiceNumberService
 
         return collect($this->records())
             ->filter(fn ($n) => $this->askedForBy($n) === $organizationId
-                && in_array($n['status'], ['pending_regulatory', 'regulatory_declined', 'provisioning'], true))
+                && in_array($n['status'], ['pending_payment', 'pending_regulatory', 'regulatory_declined', 'provisioning', 'verifying'], true))
             ->map(function ($n) {
                 $declined = $n['status'] === 'regulatory_declined';
                 // The reviewer's words help fix the paperwork, unless they name our suppliers.
@@ -58,9 +58,15 @@ class VoiceNumberService
                 return [
                     'e164' => $n['e164'],
                     'country' => $n['country'],
-                    'state' => $declined ? 'declined' : ($n['info_needed'] ? 'action' : 'waiting'),
+                    'state' => match (true) {
+                        $declined => 'declined',
+                        // Approved: the carrier is still preparing the number.
+                        in_array($n['status'], ['provisioning', 'verifying'], true) => 'setup',
+                        $n['status'] === 'pending_payment' || $n['info_needed'] => 'action',
+                        default => 'waiting',
+                    },
                     'reason' => $reason,
-                    'verify_url' => $declined ? null : $n['verify_url'],
+                    'verify_url' => $n['status'] === 'pending_regulatory' ? $n['verify_url'] : null,
                 ];
             })
             ->values()->all();

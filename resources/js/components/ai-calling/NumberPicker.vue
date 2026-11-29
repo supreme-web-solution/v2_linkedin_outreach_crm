@@ -57,14 +57,15 @@ const pending = ref<
     {
         e164: string;
         country: string;
-        state: 'waiting' | 'action' | 'declined';
+        state: 'waiting' | 'action' | 'setup' | 'declined';
         reason: string | null;
         verify_url: string | null;
     }[]
 >([]);
 const states = {
     waiting: 'Waiting for approval, usually 1 to 3 business days',
-    action: 'More information is needed. Contact support.',
+    action: 'Needs attention. Contact support.',
+    setup: 'Being set up',
     declined: 'Not approved',
 };
 const nameOf = (code: string) =>
@@ -208,7 +209,7 @@ onMounted(() => {
                             <span
                                 class="block text-xs"
                                 :class="
-                                    p.state === 'waiting'
+                                    p.state === 'waiting' || p.state === 'setup'
                                         ? 'text-muted-foreground'
                                         : 'text-amber-600 dark:text-amber-400'
                                 "
@@ -227,7 +228,11 @@ onMounted(() => {
                             >
                         </Button>
                         <a
-                            v-else-if="p.state !== 'waiting' && supportEmail"
+                            v-else-if="
+                                (p.state === 'action' ||
+                                    p.state === 'declined') &&
+                                supportEmail
+                            "
                             :href="`mailto:${supportEmail}`"
                             class="text-xs font-medium text-primary underline"
                             >Contact support</a
@@ -332,8 +337,12 @@ onMounted(() => {
                             {{ verifying ? 'Opening…' : 'Verify identity' }}
                         </Button>
                         <p class="text-xs text-muted-foreground">
+                            The form may call it a WhatsApp Business number. It
+                            is the number your calls will use.
+                        </p>
+                        <p class="text-xs text-muted-foreground">
                             Approval usually takes 1 to 3 business days. The
-                            monthly charge starts once the number is approved.
+                            monthly charge starts once the number is ready.
                         </p>
                     </div>
 

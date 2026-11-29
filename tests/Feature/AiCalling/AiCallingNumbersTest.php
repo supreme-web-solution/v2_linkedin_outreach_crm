@@ -362,6 +362,7 @@ class AiCallingNumbersTest extends TestCase
                 $row('num_4', '+61400000004', 'regulatory_declined', $mine, ['regulatoryDeclineReason' => 'The proof of address is too old.']),
                 $row('num_5', '+61400000005', 'regulatory_declined', $mine, ['regulatoryDeclineReason' => 'Telnyx rejected the order.']),
                 $row('num_6', '+61400000006', 'pending_regulatory', $theirs),
+                $row('num_7', '+61400000007', 'verifying', $mine, ['verifyUrl' => 'https://verify.example.test/done']),
             ]], 200),
         ]);
 
@@ -369,10 +370,12 @@ class AiCallingNumbersTest extends TestCase
 
         $this->assertSame(['+61400000001'], array_column($res->json('numbers'), 'e164'));
         $this->assertSame(
-            [['+61400000003', 'waiting', null], ['+61400000004', 'declined', 'The proof of address is too old.'], ['+61400000005', 'declined', null]],
+            [['+61400000003', 'waiting', null], ['+61400000004', 'declined', 'The proof of address is too old.'], ['+61400000005', 'declined', null], ['+61400000007', 'setup', null]],
             array_map(fn ($p) => [$p['e164'], $p['state'], $p['reason']], $res->json('pending')),
         );
         $this->assertSame('https://verify.example.test/photo', $res->json('pending.0.verify_url'));
+        // Nothing left to verify once it is approved.
+        $this->assertNull($res->json('pending.3.verify_url'));
 
         $this->actingAs($this->user)->post('/ai-calling/numbers', ['e164' => '+61400000002'])
             ->assertSessionHas('error', 'That number is not available. Pick one from the list.');
