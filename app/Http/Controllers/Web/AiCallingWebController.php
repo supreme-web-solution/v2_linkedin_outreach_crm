@@ -43,6 +43,9 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Throwable;
 
+// Imported by name: a server extension can define its own global defer(), which kills the request.
+use function Illuminate\Support\defer;
+
 class AiCallingWebController extends Controller
 {
     private function user(): User
