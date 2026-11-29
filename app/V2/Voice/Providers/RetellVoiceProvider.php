@@ -253,6 +253,27 @@ class RetellVoiceProvider implements VoiceProviderInterface
         $this->check($this->http()->post('/import-phone-number', $body), 'import number');
     }
 
+    public function deleteNumber(string $e164): void
+    {
+        $response = $this->http()->delete('/delete-phone-number/'.$e164);
+
+        // An unknown number is reported as 404, or as 422 saying it cannot be found.
+        if ($response->status() === 404
+            || ($response->status() === 422 && preg_match('/not found|cannot find/i', $response->body()))) {
+            return;
+        }
+        $this->check($response, 'delete number');
+    }
+
+    public function forwardIncomingCalls(string $e164, ?string $to): void
+    {
+        // "Backup mode": callers go straight to the fallback number, before any agent is picked.
+        $this->check($this->http()->patch('/update-phone-number/'.$e164, [
+            'fallback_number' => $to,
+            'inbound_fallback_enabled' => $to !== null,
+        ]), 'forward calls');
+    }
+
     /** @return array<mixed> */
     private function check(Response $response, string $what): array
     {

@@ -54,4 +54,10 @@ interface VoiceProviderInterface
 
     /** Register a SIP-trunked number so the provider can dial out through it. */
     public function importNumber(string $e164, string $terminationUri, string $username, string $password, ?string $outboundAgentId = null): void;
+
+    /** Forget an imported number. Succeeds if it is not there. */
+    public function deleteNumber(string $e164): void;
+
+    /** Send calls coming in to a number on to another phone. Null stops that. */
+    public function forwardIncomingCalls(string $e164, ?string $to): void;
 }

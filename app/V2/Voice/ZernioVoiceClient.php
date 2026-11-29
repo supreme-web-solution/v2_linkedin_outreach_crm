@@ -61,7 +61,23 @@ class ZernioVoiceClient
 
     public function detachNumberFromTrunk(string $numberId): void
     {
-        $this->check($this->http()->delete("/v1/phone-numbers/{$numberId}/sip-trunk"), 'detach number');
+        $this->checkGone($this->http()->delete("/v1/phone-numbers/{$numberId}/sip-trunk"), 'detach number');
+    }
+
+    public function deleteTrunk(string $trunkId): void
+    {
+        $this->checkGone($this->http()->delete("/v1/phone-numbers/sip-trunks/{$trunkId}"), 'delete trunk');
+    }
+
+    /** Gives the number back for good, which ends its monthly charge. It must be off any trunk. */
+    public function releaseNumber(string $numberId): void
+    {
+        $response = $this->http()->delete("/v1/phone-numbers/{$numberId}");
+
+        if ($response->status() === 400 && str_contains(strtolower($response->body()), 'releas')) {
+            return; // Already released, or being released.
+        }
+        $this->checkGone($response, 'release number');
     }
 
     /** The carrier refuses to attach a number that still has its own calling switched on. */
@@ -296,6 +312,14 @@ class ZernioVoiceClient
         return $this->check($this->http()->get('/v1/voice/calls/estimate', [
             'to' => $to, 'from' => $from, 'minutes' => $minutes, 'via' => 'trunk',
         ]), 'estimate');
+    }
+
+    /** For removing something: finding it gone already is as good. */
+    private function checkGone(Response $response, string $what): void
+    {
+        if ($response->status() !== 404) {
+            $this->check($response, $what);
+        }
     }
 
     /** @return array<mixed> */

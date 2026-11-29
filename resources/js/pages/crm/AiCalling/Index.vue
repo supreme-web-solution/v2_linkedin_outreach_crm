@@ -3,9 +3,9 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
 import HeroPanel from '@/components/ai-calling/HeroPanel.vue';
+import NumberCard from '@/components/ai-calling/NumberCard.vue';
 import NumberPicker from '@/components/ai-calling/NumberPicker.vue';
 import StatCard from '@/components/ai-calling/StatCard.vue';
-import StatusPill from '@/components/ai-calling/StatusPill.vue';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import {
@@ -66,7 +66,7 @@ const props = defineProps<{
         e164: string;
         label: string | null;
         status: string;
-        last_error: string | null;
+        forward_to: string | null;
     }[];
 }>();
 
@@ -372,49 +372,17 @@ const statCards = [
                     v-if="numbers.length"
                     class="mb-4 grid gap-3 md:grid-cols-2"
                 >
-                    <li
-                        v-for="n in numbers"
-                        :key="n.id"
-                        class="flex items-center gap-3 rounded-xl border p-3"
-                    >
-                        <span
-                            class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"
-                            ><Phone class="size-5"
-                        /></span>
-                        <div class="min-w-0 flex-1">
-                            <div class="font-semibold">{{ n.e164 }}</div>
-                            <div
-                                v-if="n.label"
-                                class="truncate text-xs text-muted-foreground"
-                            >
-                                {{ n.label }}
-                            </div>
-                        </div>
-                        <StatusPill
-                            :tone="
-                                n.status === 'active'
-                                    ? 'green'
-                                    : n.status === 'error'
-                                      ? 'red'
-                                      : 'amber'
-                            "
-                            :pulse="n.status !== 'error'"
-                        >
-                            {{
-                                n.status === 'active'
-                                    ? 'Ready'
-                                    : n.status === 'error'
-                                      ? 'Contact support'
-                                      : 'Setting up'
-                            }}
-                        </StatusPill>
-                    </li>
+                    <NumberCard v-for="n in numbers" :key="n.id" :number="n" />
                 </ul>
                 <div v-if="numbers.length && setup.ready" class="border-t pt-4">
                     <div class="mb-2 text-sm font-medium">
                         Add another number
                     </div>
-                    <NumberPicker :disabled="!setup.ready" />
+                    <!-- Looked up afresh when a number is added or removed. -->
+                    <NumberPicker
+                        :key="numbers.length"
+                        :disabled="!setup.ready"
+                    />
                 </div>
                 <div
                     v-if="!numbers.length"

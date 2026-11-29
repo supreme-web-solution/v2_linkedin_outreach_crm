@@ -107,7 +107,7 @@ class AiCallingWebController extends Controller
                 'agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', 'published')->count(),
                 'credits' => $credits->unlimited($orgId) || $credits->balance($orgId) > 0,
             ],
-            'numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->latest()->get(['id', 'e164', 'label', 'status', 'last_error']),
+            'numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->latest()->get(['id', 'e164', 'label', 'status', 'forward_to']),
         ]);
     }
 
@@ -790,7 +790,7 @@ class AiCallingWebController extends Controller
                 'severity' => $l->severity,
                 'summary' => $l->summary,
                 // Internal references mean nothing to a customer, and error text names our providers.
-                'meta' => is_array($l->meta) ? (Arr::except($l->meta, ['error', 'user', 'via', 'provider_call_id', 'campaign_id', 'agent_version']) ?: null) : null,
+                'meta' => is_array($l->meta) ? (Arr::except($l->meta, ['error', 'user', 'via', 'provider_call_id', 'campaign_id', 'agent_version', 'released']) ?: null) : null,
             ]);
 
         return Inertia::render('crm/AiCalling/Activity', [
@@ -911,6 +911,59 @@ class AiCallingWebController extends Controller
 
         // The page lives on another site, so the browser has to leave the app to open it.
         return Inertia::location($url);
+    }
+
+    public function destroyNumber(int $id, VoiceNumberService $numbers): RedirectResponse
+    {
+        $number = VoicePhoneNumber::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        $e164 = $number->e164;
+
+        try {
+            $released = $numbers->remove($number);
+        } catch (NumberSetupException $e) {
+            // Shown in the window that asked, which may be far down the page.
+            return back()->withErrors(['remove_number' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            report($e);
+            $this->audit('number_remove_failed', "Removing {$e164} failed", 'phone_number', $id, ['error' => mb_substr($e->getMessage(), 0, 300)], 'error');
+
+            return back()->withErrors(['remove_number' => 'We could not remove that number right now. Please try again, or contact support.']);
+        }
+
+        $this->audit('number_removed', "Removed the number {$e164}", 'phone_number', $id, ['released' => $released], 'warning');
+
+        return back()->with('success', 'Number removed.');
+    }
+
+    /** Choose the phone that rings when someone calls a number back, or stop forwarding. */
+    public function forwardNumber(Request $request, int $id, VoiceNumberService $numbers): RedirectResponse
+    {
+        $number = VoicePhoneNumber::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        // Numbers are often typed with spaces, brackets or dashes.
+        $request->merge(['forward_to' => preg_replace('/[\s().-]+/', '', (string) $request->input('forward_to')) ?: null]);
+        $to = $request->validate(
+            ['forward_to' => ['nullable', 'regex:/^\+[1-9]\d{6,14}$/']],
+            ['forward_to.regex' => 'Enter the full number, starting with + and the country code.'],
+        )['forward_to'] ?? null;
+
+        try {
+            $numbers->forward($number, $to);
+        } catch (NumberSetupException $e) {
+            return back()->withErrors(['forward_to' => $e->getMessage()]);
+        } catch (Throwable $e) {
+            report($e);
+            $this->audit('number_forwarding_failed', "Changing where calls to {$number->e164} go failed", 'phone_number', $id, ['error' => mb_substr($e->getMessage(), 0, 300)], 'error');
+
+            return back()->withErrors(['forward_to' => 'We could not save that right now. Please try again, or contact support.']);
+        }
+
+        $this->audit(
+            $to ? 'number_forwarding_set' : 'number_forwarding_off',
+            $to ? "Calls back to {$number->e164} now ring {$to}" : "Stopped forwarding calls back to {$number->e164}",
+            'phone_number', $id,
+        );
+
+        return back()->with('success', $to ? "Calls back to this number now ring {$to}." : 'Forwarding is off.');
     }
 
     private function setUpNumber(string $e164, \Closure $do, string $success): RedirectResponse

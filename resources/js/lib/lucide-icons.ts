@@ -105,6 +105,7 @@ export { default as PenLine } from '@lucide/vue/dist/esm/icons/pen-line.mjs';
 export { default as Edit2 } from '@lucide/vue/dist/esm/icons/pen.mjs';
 export { default as Pencil } from '@lucide/vue/dist/esm/icons/pencil.mjs';
 export { default as PhoneCall } from '@lucide/vue/dist/esm/icons/phone-call.mjs';
+export { default as PhoneForwarded } from '@lucide/vue/dist/esm/icons/phone-forwarded.mjs';
 export { default as PhoneIncoming } from '@lucide/vue/dist/esm/icons/phone-incoming.mjs';
 export { default as PhoneOff } from '@lucide/vue/dist/esm/icons/phone-off.mjs';
 export { default as PhoneOutgoing } from '@lucide/vue/dist/esm/icons/phone-outgoing.mjs';
