@@ -20,6 +20,7 @@ use App\Models\VoiceContact;
 use App\Models\VoicePhoneNumber;
 use App\Models\VoiceSetting;
 use App\Models\VoiceSuppression;
+use App\V2\Voice\VoiceCallScheduler;
 use App\V2\Voice\VoiceCredits;
 use App\V2\Voice\VoiceOutcomeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -112,9 +113,6 @@ class AiCallingPeopleTest extends TestCase
     {
         return $overrides + [
             'lists' => [['list_id' => 'aud-1', 'src' => 'aud', 'select_all' => true, 'lead_ids' => []]],
-            'consent_status' => 'opted_in',
-            'consent_evidence' => 'Website form, March 2026',
-            'consent_confirmed' => true,
         ];
     }
 
@@ -146,16 +144,11 @@ class AiCallingPeopleTest extends TestCase
         $this->assertSame(0, VoiceContact::query()->count());
     }
 
-    public function test_people_are_added_only_with_a_record_of_consent(): void
+    public function test_people_are_added_from_a_list_with_nothing_else_to_fill_in(): void
     {
         $this->audienceList($this->user);
         $campaign = $this->campaign();
         $url = "/ai-calling/campaigns/{$campaign->id}/leads";
-
-        $this->actingAs($this->user)->post($url, $this->choice(['consent_status' => '', 'consent_evidence' => '', 'consent_confirmed' => false]))
-            ->assertSessionHasErrors(['consent_status', 'consent_evidence', 'consent_confirmed']);
-        $this->actingAs($this->user)->post($url, $this->choice(['consent_status' => 'unknown']))->assertSessionHasErrors('consent_status');
-        $this->assertSame(0, VoiceContact::query()->count());
 
         $this->actingAs($this->user)->post($url, $this->choice())->assertSessionHasNoErrors()
             ->assertSessionHas('success', '2 people added. 1 person skipped: no country code on the number.');
@@ -163,10 +156,7 @@ class AiCallingPeopleTest extends TestCase
         $ada = VoiceContact::query()->where('phone_e164', '+447700900111')->firstOrFail();
         $this->assertSame('Ada Obi', $ada->name);
         $this->assertSame('Acme', $ada->company);
-        $this->assertSame('opted_in', $ada->consent_status);
-        $this->assertSame('Website form, March 2026', $ada->consent_evidence);
-        $this->assertSame('Confirmed by Owner', $ada->consent_source);
-        $this->assertSame(1, $ada->consentEvents()->count());
+
         $this->assertSame(2, VoiceCampaignContact::query()->where('campaign_id', $campaign->id)->where('status', 'pending')->count());
 
         $this->actingAs($this->user)->post($url, $this->choice())
@@ -190,7 +180,7 @@ class AiCallingPeopleTest extends TestCase
         $this->assertSame(['+447700900111'], VoiceCampaignContact::query()->with('contact')->get()->pluck('contact.phone_e164')->all());
     }
 
-    public function test_campaign_can_be_created_with_people_and_is_not_created_when_the_choice_is_incomplete(): void
+    public function test_campaign_can_be_created_with_people_and_is_not_created_when_nobody_chosen_can_be_called(): void
     {
         $this->audienceList($this->user);
         $form = [
@@ -200,26 +190,30 @@ class AiCallingPeopleTest extends TestCase
             'retry_interval_minutes' => 60, 'max_call_seconds' => 300,
         ];
 
-        $this->actingAs($this->user)->post('/ai-calling/campaigns', $form + $this->choice(['consent_confirmed' => false]))
-            ->assertSessionHasErrors('consent_confirmed');
+        $noCode = AudienceList::query()->where('con_first_name', 'Ben')->value('id');
+        $this->actingAs($this->user)->post('/ai-calling/campaigns', $form + $this->choice(['lists' => [['list_id' => 'aud-1', 'src' => 'aud', 'select_all' => false, 'lead_ids' => [$noCode]]]]))
+            ->assertSessionHasErrors('lists');
         $this->assertSame(0, VoiceCampaign::query()->count());
 
         $this->actingAs($this->user)->post('/ai-calling/campaigns', $form + $this->choice())->assertSessionHasNoErrors();
         $this->assertSame(2, VoiceCampaign::query()->firstOrFail()->campaignContacts()->count());
 
-        // Without people the form still works, and consent is not asked for.
-        $this->actingAs($this->user)->post('/ai-calling/campaigns', ['name' => 'Empty', 'lists' => [], 'consent_status' => '', 'consent_confirmed' => false] + $form)
+        // Without people the form still works.
+        $this->actingAs($this->user)->post('/ai-calling/campaigns', ['name' => 'Empty', 'lists' => []] + $form)
             ->assertSessionHasNoErrors();
         $this->assertSame(2, VoiceCampaign::query()->count());
     }
 
-    public function test_people_cannot_be_added_to_a_stopped_campaign(): void
+    public function test_people_can_be_added_to_a_stopped_campaign_without_calling_anyone(): void
     {
         $this->audienceList($this->user);
         $campaign = $this->campaign('stopped');
 
-        $this->actingAs($this->user)->post("/ai-calling/campaigns/{$campaign->id}/leads", $this->choice())->assertSessionHas('error');
-        $this->assertSame(0, VoiceCampaignContact::query()->count());
+        $this->actingAs($this->user)->post("/ai-calling/campaigns/{$campaign->id}/leads", $this->choice())->assertSessionHas('success');
+
+        $this->assertSame(2, VoiceCampaignContact::query()->where('status', 'pending')->count());
+        $this->assertSame('stopped', $campaign->fresh()->status);
+        $this->assertSame(['queued' => 0, 'blocked' => 0, 'deferred' => 0], app(VoiceCallScheduler::class)->dispatchDue());
     }
 
     /** @param array<string, mixed> $overrides */
@@ -229,7 +223,7 @@ class AiCallingPeopleTest extends TestCase
 
         return $this->actingAs($this->user)->postJson('/ai-calling/test-calls', $overrides + [
             'agent_id' => $agent->id, 'phone_number_id' => $this->number()->id,
-            'to' => '+44 7700 900999', 'name' => 'Vic', 'confirmed' => true,
+            'to' => '+44 7700 900999', 'name' => 'Vic',
         ]);
     }
 
@@ -247,6 +241,7 @@ class AiCallingPeopleTest extends TestCase
         Mail::fake();
         $this->fakeCarrier();
         (new VoiceCredits)->grant($this->org->id, 100);
+        $this->user->forceFill(['ai_call_emails' => true])->save();
 
         $id = $this->placeTestCall()->assertOk()->assertJson(['status' => 'dialing', 'complete' => false])->json('id');
 
@@ -282,12 +277,11 @@ class AiCallingPeopleTest extends TestCase
         $this->actingAs($stranger)->getJson("/ai-calling/test-calls/{$id}")->assertNotFound();
     }
 
-    public function test_a_test_call_needs_a_full_number_confirmation_and_a_published_agent(): void
+    public function test_a_test_call_needs_a_full_number_and_a_published_agent(): void
     {
         Http::fake();
         (new VoiceCredits)->grant($this->org->id, 100);
 
-        $this->placeTestCall(['confirmed' => false])->assertStatus(422)->assertJsonValidationErrors('confirmed');
         $this->placeTestCall(['to' => '07700900999'])->assertStatus(422)->assertJsonValidationErrors('to');
         $this->placeTestCall([], $this->agent(['status' => 'draft']))->assertStatus(422)->assertJson(['message' => 'Publish this voice agent first.']);
         $this->placeTestCall(['to' => '+441234567890'])->assertStatus(422);

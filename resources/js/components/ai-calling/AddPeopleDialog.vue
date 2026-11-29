@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { router, useForm } from '@inertiajs/vue3';
 import { ref, watch } from 'vue';
-import ConsentFields from '@/components/ai-calling/ConsentFields.vue';
 import LeadPicker from '@/components/ai-calling/LeadPicker.vue';
 import type { LeadChoice } from '@/components/ai-calling/LeadPicker.vue';
 import { Button } from '@/components/ui/button';
@@ -22,13 +21,9 @@ const tab = ref<'leads' | 'file'>('leads');
 
 const form = useForm({
     lists: [] as LeadChoice[],
-    consent_status: '',
-    consent_evidence: '',
-    consent_confirmed: false,
 });
 
-const csvHeader =
-    'name,phone,company,job_title,country,timezone,consent_status,consent_source,consent_evidence\n';
+const csvHeader = 'name,phone,company,job_title,country,timezone\n';
 const csv = ref(csvHeader);
 const fileName = ref('');
 const uploading = ref(false);
@@ -123,25 +118,14 @@ const tabs = [
             </div>
 
             <div class="min-h-0 overflow-y-auto p-5">
-                <div v-show="tab === 'leads'" class="space-y-4">
+                <div v-show="tab === 'leads'">
                     <LeadPicker v-if="open" v-model="form.lists" />
-                    <ConsentFields
-                        v-if="form.lists.length"
-                        v-model:status="form.consent_status"
-                        v-model:evidence="form.consent_evidence"
-                        v-model:confirmed="form.consent_confirmed"
-                    />
                 </div>
 
                 <div v-show="tab === 'file'" class="space-y-3">
                     <p class="text-sm text-muted-foreground">
-                        Only rows marked
-                        <code class="rounded bg-muted px-1">opted_in</code> or
-                        <code class="rounded bg-muted px-1"
-                            >callback_requested</code
-                        >
-                        <strong>with</strong> a consent note are called. Numbers
-                        need a country code.
+                        Keep the first line as it is. Numbers need a country
+                        code.
                     </p>
                     <label
                         class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition focus-within:border-primary hover:border-primary hover:bg-primary/5"

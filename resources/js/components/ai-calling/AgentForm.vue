@@ -3,7 +3,7 @@ import type { InertiaForm } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
 import AppSelect from '@/components/ui/AppSelect.vue';
 import { Button } from '@/components/ui/button';
-import { withDisclosure } from '@/lib/voiceAgentForm';
+import { withIntroduction } from '@/lib/voiceAgentForm';
 import type {
     AgentSettings,
     VoiceChoice,
@@ -79,7 +79,11 @@ const openingHint = 'Type {{contact_name}} where their name should be said.';
 const preview = computed(() => {
     const own = form.value.opening_line.trim();
 
-    return (own ? withDisclosure(own) : tpl.value.opening_line)
+    return (
+        own
+            ? withIntroduction(own, form.value.business_name)
+            : tpl.value.opening_line
+    )
         .replaceAll('{{contact_name}}', 'Jordan')
         .replaceAll('{{agent_name}}', form.value.name.trim() || 'your agent')
         .replaceAll(

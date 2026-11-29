@@ -58,11 +58,10 @@ class PauseAiCallingCampaignTool extends GatedTool
 
         $paused = [];
         foreach ($query->get() as $campaign) {
-            if ($campaign->status === 'paused') {
-                continue;
+            // Only a running campaign can be paused; a stopped one stays stopped.
+            if ($svc->setStatus($campaign, 'pause', $this->context->user, 'soci')['ok']) {
+                $paused[] = ['id' => $campaign->id, 'name' => $campaign->name];
             }
-            $svc->setStatus($campaign, 'pause', $this->context->user, 'soci');
-            $paused[] = ['id' => $campaign->id, 'name' => $campaign->name];
         }
 
         return ['paused' => $paused, 'message' => $paused === [] ? 'Nothing to pause.' : count($paused).' campaign(s) paused.'];

@@ -156,8 +156,12 @@ class VoiceCallScheduler
             }
 
             $attempt = $cc->attempts + 1;
+            // A call cancelled before it was dialed (campaign paused or stopped, a stop switch...) has
+            // used up its key without using up the attempt, so the next one takes a new key.
+            $cancelled = VoiceCallSession::query()->where('campaign_contact_id', $cc->id)->where('attempt_number', $attempt)
+                ->whereNull('provider_call_id')->whereIn('status', ['skipped', 'failed'])->count();
             $session = VoiceCallSession::query()->firstOrCreate(
-                ['idempotency_key' => "vcc{$cc->id}-a{$attempt}"],
+                ['idempotency_key' => "vcc{$cc->id}-a{$attempt}".($cancelled ? "-r{$cancelled}" : '')],
                 [
                     'organization_id' => $campaign->organization_id,
                     'campaign_id' => $campaign->id,

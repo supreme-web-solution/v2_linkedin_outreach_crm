@@ -7,10 +7,12 @@ import NumberPicker from '@/components/ai-calling/NumberPicker.vue';
 import StatCard from '@/components/ai-calling/StatCard.vue';
 import StatusPill from '@/components/ai-calling/StatusPill.vue';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import {
     ArrowRight,
     CalendarCheck,
     Check,
+    ChevronDown,
     Mic,
     OctagonAlert,
     Phone,
@@ -19,6 +21,7 @@ import {
     PhoneOff,
     PhoneOutgoing,
     Play,
+    SlidersHorizontal,
     Star,
 } from '@lucide/vue';
 
@@ -41,6 +44,7 @@ const props = defineProps<{
     };
     kill_switch: boolean;
     recording_enabled: boolean;
+    call_emails: boolean;
     health: { last_event_at: string | null; needs_attention: number };
     stats: {
         attempted: number;
@@ -82,7 +86,7 @@ const steps = computed(() => [
     {
         done: props.setup.campaigns > 0,
         label: 'Launch a campaign',
-        hint: 'Add people who agreed to be called, then start.',
+        hint: 'Add people, then start.',
         href: '/ai-calling/campaigns',
         cta: 'Create campaign',
     },
@@ -159,6 +163,10 @@ function toggleRecording() {
         { on: next },
         { preserveScroll: true },
     );
+}
+
+function setCallEmails(on: boolean) {
+    router.post('/ai-calling/call-emails', { on }, { preserveScroll: true });
 }
 
 const statCards = [
@@ -464,6 +472,34 @@ const statCards = [
                     }}
                 </Button>
             </section>
+
+            <details class="group rounded-2xl border bg-card shadow-sm">
+                <summary
+                    class="flex cursor-pointer list-none items-center gap-2 rounded-2xl px-5 py-3 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
+                >
+                    <SlidersHorizontal class="size-4" />
+                    <span class="flex-1">More settings</span>
+                    <ChevronDown
+                        class="size-4 transition-transform group-open:rotate-180"
+                    />
+                </summary>
+                <div class="flex items-center gap-4 border-t px-5 py-4">
+                    <Switch
+                        id="call-emails"
+                        :model-value="call_emails"
+                        @update:model-value="setCallEmails"
+                    />
+                    <label for="call-emails" class="min-w-0 flex-1">
+                        <span class="block text-sm font-semibold"
+                            >Email me after every call</span
+                        >
+                        <span class="block text-xs text-muted-foreground"
+                            >One email for each of your calls, answered or
+                            not.</span
+                        >
+                    </label>
+                </div>
+            </details>
         </div>
     </div>
 </template>

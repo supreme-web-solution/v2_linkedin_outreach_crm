@@ -13,7 +13,7 @@ use Generator;
 /**
  * People with phone numbers in the lead lists this app collected (LinkedIn,
  * Sales Navigator, Instagram and spreadsheet imports). Only the user's own lists
- * are ever read. Having a number is not consent: that is recorded separately.
+ * are ever read.
  */
 class VoiceLeadSource
 {

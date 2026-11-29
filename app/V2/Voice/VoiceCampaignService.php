@@ -3,11 +3,13 @@
 namespace App\V2\Voice;
 
 use App\Models\User;
+use App\Models\VoiceAgent;
 use App\Models\VoiceCampaign;
 use App\Models\VoiceCampaignContact;
 use App\Models\VoiceContact;
 use App\Models\VoiceSetting;
 use App\Models\VoiceSuppression;
+use Illuminate\Support\Arr;
 
 /**
  * Campaign lifecycle shared by the UI and by Soci (the AI Employee), so both
@@ -16,6 +18,18 @@ use App\Models\VoiceSuppression;
  */
 class VoiceCampaignService
 {
+    /** Each action and the statuses it is allowed from. */
+    public const ACTIONS = [
+        'start' => ['draft'],
+        'pause' => ['running'],
+        'resume' => ['paused'],
+        'restart' => ['stopped'],
+        'stop' => ['draft', 'running', 'paused'],
+    ];
+
+    /** People in these states still have a call ahead of them. */
+    public const WAITING = ['pending', 'queued', 'calling'];
+
     public function __construct(private readonly VoiceAudit $audit) {}
 
     /**
@@ -36,7 +50,7 @@ class VoiceCampaignService
             $new = [];
 
             foreach ($contacts as $contact) {
-                if ($contact->do_not_call || $suppressed->has($contact->phone_e164)) {
+                if ($contact->do_not_call || $contact->consent_status === 'revoked' || $suppressed->has($contact->phone_e164)) {
                     $result['blocked']++;
 
                     continue;
@@ -52,9 +66,8 @@ class VoiceCampaignService
                     continue;
                 }
 
-                // Left out earlier only because consent was missing: now that it is recorded, call them.
-                if ($enrolled->status === 'excluded' && in_array($enrolled->skip_reason, ['no_consent', 'no_consent_evidence'], true)
-                    && in_array($contact->consent_status, (array) config('ai_calling.callable_consent'), true) && filled($contact->consent_evidence)) {
+                // Left out earlier only for want of a consent record, which is no longer asked for.
+                if ($enrolled->status === 'excluded' && in_array($enrolled->skip_reason, ['no_consent', 'no_consent_evidence'], true)) {
                     $enrolled->forceFill(['status' => 'pending', 'skip_reason' => null])->save();
                     $result['added']++;
 
@@ -71,20 +84,27 @@ class VoiceCampaignService
         return $result;
     }
 
-    /** @return list<string> Reasons the campaign cannot run yet (empty = ready). */
-    public function readiness(VoiceCampaign $campaign): array
+    /**
+     * @param  bool  $restarting  a stopped campaign also needs someone who is still waiting
+     * @return list<string> Reasons the campaign cannot run yet (empty = ready).
+     */
+    public function readiness(VoiceCampaign $campaign, bool $restarting = false): array
     {
         $campaign->loadMissing(['agent', 'phoneNumber']);
         $problems = [];
 
         if ($campaign->agent?->status !== 'published') {
-            $problems[] = 'Publish the voice agent first.';
+            $problems[] = $campaign->agent?->status === VoiceAgent::STATUS_DELETED
+                ? 'This voice agent was deleted. Choose another one.'
+                : 'Publish the voice agent first.';
         }
         if ($campaign->phoneNumber?->status !== 'active') {
             $problems[] = 'Connect an active phone number.';
         }
         if (! $campaign->campaignContacts()->exists()) {
-            $problems[] = 'Add people who agreed to be called.';
+            $problems[] = 'Add people to call.';
+        } elseif ($restarting && ! $campaign->campaignContacts()->whereIn('status', self::WAITING)->exists()) {
+            $problems[] = 'Nobody is left to call. Add more people first.';
         }
         if (config('ai_calling.kill_switch') || VoiceSetting::query()->where('organization_id', $campaign->organization_id)->value('kill_switch')) {
             $problems[] = 'The emergency stop is on. A person must release it first.';
@@ -94,23 +114,40 @@ class VoiceCampaignService
     }
 
     /**
-     * @param  'start'|'pause'|'resume'|'stop'  $action
+     * Restarting a stopped campaign carries on where it left off: people already finished or
+     * left out stay that way, and the attempts already used still count.
+     *
+     * @param  'start'|'pause'|'resume'|'restart'|'stop'  $action
      * @return array{ok: bool, message: string, status: string}
      */
     public function setStatus(VoiceCampaign $campaign, string $action, ?User $user, string $via = 'ui'): array
     {
-        if (in_array($action, ['start', 'resume'], true)) {
-            $problems = $this->readiness($campaign);
+        $current = (string) $campaign->status;
+        $refuse = fn (string $message) => ['ok' => false, 'message' => $message, 'status' => $current];
+
+        if (! in_array($current, self::ACTIONS[$action], true)) {
+            return $refuse(match ($current) {
+                'draft' => 'This campaign has not been started yet.',
+                'running' => 'This campaign is already running.',
+                'paused' => 'This campaign is paused.',
+                'stopped' => 'This campaign is stopped. Restart it from AI Calling, under Campaigns.',
+                default => 'This campaign cannot be changed that way.',
+            });
+        }
+
+        if (in_array($action, ['start', 'resume', 'restart'], true)) {
+            $problems = $this->readiness($campaign, $action === 'restart');
             if ($problems !== []) {
-                return ['ok' => false, 'message' => $problems[0], 'status' => (string) $campaign->status];
+                return $refuse($problems[0]);
             }
         }
 
         $new = match ($action) {
-            'start', 'resume' => 'running',
+            'start', 'resume', 'restart' => 'running',
             'pause' => 'paused',
             'stop' => 'stopped',
         };
+        $replaced = Arr::only($campaign->getDirty(), ['agent_id', 'phone_number_id']);
         $campaign->forceFill(['status' => $new])->save();
 
         $this->audit->user(
@@ -120,12 +157,12 @@ class VoiceCampaignService
             ucfirst($action)." campaign {$campaign->name}".($via === 'soci' ? ' (requested through Soci)' : ''),
             'voice_campaign',
             $campaign->id,
-            ['via' => $via],
+            ['via' => $via] + $replaced + ($action === 'restart' ? ['waiting' => $campaign->campaignContacts()->whereIn('status', self::WAITING)->count()] : []),
             $action === 'stop' ? 'warning' : 'info',
         );
 
         return ['ok' => true, 'status' => $new, 'message' => 'Campaign '.match ($action) {
-            'start' => 'started', 'resume' => 'resumed', 'pause' => 'paused', 'stop' => 'stopped',
+            'start' => 'started', 'resume' => 'resumed', 'restart' => 'restarted', 'pause' => 'paused', 'stop' => 'stopped',
         }.'.'];
     }
 

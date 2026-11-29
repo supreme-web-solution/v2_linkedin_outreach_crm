@@ -3,10 +3,10 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import AddPeopleDialog from '@/components/ai-calling/AddPeopleDialog.vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
-import ConsentFields from '@/components/ai-calling/ConsentFields.vue';
 import HeroPanel from '@/components/ai-calling/HeroPanel.vue';
 import LeadPicker from '@/components/ai-calling/LeadPicker.vue';
 import type { LeadChoice } from '@/components/ai-calling/LeadPicker.vue';
+import RestartCampaignDialog from '@/components/ai-calling/RestartCampaignDialog.vue';
 import StatusPill from '@/components/ai-calling/StatusPill.vue';
 import TestCallDialog from '@/components/ai-calling/TestCallDialog.vue';
 import SearchableSelect from '@/components/crm/SearchableSelect.vue';
@@ -48,10 +48,18 @@ interface Campaign {
     status: string;
     objective: string;
     phone_number_id: number | null;
-    agent: { id: number; name: string; template?: string } | null;
+    agent: {
+        id: number;
+        name: string;
+        template?: string;
+        status?: string;
+    } | null;
+    phone_number: { status: string } | null;
     contacts_total: number;
     contacts_pending: number;
     contacts_excluded: number;
+    contacts_waiting: number;
+    contacts_finished: number;
     calls_total: number;
     calls_answered: number;
     qualified: number;
@@ -100,9 +108,6 @@ const form = useForm({
     retry_interval_minutes: props.defaults.retry_interval_minutes as number,
     max_call_seconds: props.defaults.max_call_seconds as number,
     lists: [] as LeadChoice[],
-    consent_status: '',
-    consent_evidence: '',
-    consent_confirmed: false,
 });
 // Remounts the list picker after a campaign is created.
 const round = ref(0);
@@ -148,13 +153,7 @@ function submit() {
         preserveScroll: true,
         onSuccess: () => {
             showForm.value = false;
-            form.reset(
-                'name',
-                'lists',
-                'consent_status',
-                'consent_evidence',
-                'consent_confirmed',
-            );
+            form.reset('name', 'lists');
             round.value++;
         },
         onError: (errors) => {
@@ -173,6 +172,22 @@ function addPeople(c: Campaign) {
     addOpen.value = true;
 }
 
+const restartId = ref<number>();
+const restartOpen = ref(false);
+// Looked up by id so the window shows the latest counts.
+const restarting = computed(
+    () => props.campaigns.find((c) => c.id === restartId.value) ?? null,
+);
+
+function restart(c: Campaign) {
+    restartId.value = c.id;
+    restartOpen.value = true;
+}
+
+/** Adding people is the next step when there is nobody to call. */
+const needsPeople = (c: Campaign) =>
+    !c.contacts_total || (c.status === 'stopped' && !c.contacts_waiting);
+
 const testOpen = ref(false);
 const testWith = ref<{ agentId?: number; numberId?: number }>({});
 const canTest = (c: Campaign) =>
@@ -187,7 +202,12 @@ function testCall(c?: Campaign) {
 }
 
 function act(c: Campaign, action: 'start' | 'pause' | 'resume' | 'stop') {
-    if (action === 'stop' && !confirm('Stop this campaign for good?')) {
+    if (
+        action === 'stop' &&
+        !confirm(
+            'Stop this campaign? Calls already in progress will finish. You can restart it later.',
+        )
+    ) {
         return;
     }
 
@@ -403,12 +423,6 @@ const chip = (active: boolean) => [
                     </p>
                 </div>
                 <LeadPicker :key="round" v-model="form.lists" />
-                <ConsentFields
-                    v-if="form.lists.length"
-                    v-model:status="form.consent_status"
-                    v-model:evidence="form.consent_evidence"
-                    v-model:confirmed="form.consent_confirmed"
-                />
             </section>
 
             <section class="space-y-4 rounded-2xl border bg-card p-5 shadow-sm">
@@ -627,17 +641,25 @@ const chip = (active: boolean) => [
                                 ><Pause class="size-4" /> Pause</Button
                             >
                             <Button
-                                v-if="c.status !== 'stopped'"
+                                v-if="c.status === 'stopped'"
                                 size="sm"
                                 :variant="
-                                    c.contacts_total ? 'outline' : 'default'
+                                    needsPeople(c) ? 'outline' : 'default'
+                                "
+                                @click="restart(c)"
+                                ><Play class="size-4" /> Restart</Button
+                            >
+                            <Button
+                                size="sm"
+                                :variant="
+                                    needsPeople(c) ? 'default' : 'outline'
                                 "
                                 @click="addPeople(c)"
                             >
                                 <UserPlus class="size-4" /> Add people
                             </Button>
                             <Button
-                                v-if="canTest(c) && c.status !== 'stopped'"
+                                v-if="canTest(c)"
                                 size="sm"
                                 variant="outline"
                                 @click="testCall(c)"
@@ -701,6 +723,13 @@ const chip = (active: boolean) => [
         </section>
 
         <AddPeopleDialog v-model:open="addOpen" :campaign="addingTo" />
+        <RestartCampaignDialog
+            v-model:open="restartOpen"
+            :campaign="restarting"
+            :agents="agents"
+            :numbers="numbers"
+            @add-people="restarting && addPeople(restarting)"
+        />
         <TestCallDialog
             v-model:open="testOpen"
             :agents="agents"

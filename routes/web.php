@@ -222,6 +222,7 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
         Route::get('activity', [$c, 'activity'])->name('activity');
         Route::post('kill-switch', [$c, 'toggleKillSwitch'])->name('kill-switch');
         Route::post('recording', [$c, 'toggleRecording'])->name('recording');
+        Route::post('call-emails', [$c, 'toggleCallEmails'])->name('call-emails');
         Route::get('numbers/free', [$c, 'freeNumbers'])->name('numbers.free');
         Route::get('numbers/search', [$c, 'searchNumbers'])->name('numbers.search');
         Route::post('numbers', [$c, 'connectNumber'])->name('numbers.connect');

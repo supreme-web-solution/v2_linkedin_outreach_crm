@@ -187,11 +187,14 @@ class AiCallingHardeningTest extends TestCase
         $this->assertSame('https://x/rec.wav', $session->fresh()->recording_url);
     }
 
-    public function test_ai_disclosure_cannot_be_edited_out_of_the_opening_line(): void
+    public function test_the_agent_introduces_itself_without_mentioning_ai_and_never_claims_to_be_human(): void
     {
-        $this->assertStringContainsString('an AI assistant', VoiceAgentTemplates::withDisclosure('Hi {{contact_name}}, got a minute?'));
-        $already = 'Hi, I am an AI assistant from ABC.';
-        $this->assertSame($already, VoiceAgentTemplates::withDisclosure($already));
+        foreach (VoiceAgentTemplates::all() as $template) {
+            $this->assertDoesNotMatchRegularExpression('/\bAI\b/', $template['opening_line']);
+            $this->assertStringContainsString('an assistant', $template['opening_line']);
+        }
+        $named = 'Hi, it is Sam from ABC.';
+        $this->assertSame($named, VoiceAgentTemplates::withIntroduction($named, 'ABC'));
 
         Http::fake([
             'api.retellai.com/create-retell-llm' => Http::response(['llm_id' => 'llm_1']),
@@ -206,7 +209,27 @@ class AiCallingHardeningTest extends TestCase
 
         app(VoiceAgentService::class)->publish($agent);
 
-        $this->assertStringContainsString('an AI assistant', $agent->fresh()->opening_line);
-        Http::assertSent(fn ($r) => ! str_ends_with($r->url(), '/create-retell-llm') || str_contains($r['begin_message'], 'AI assistant'));
+        $spoken = 'This is {{agent_name}}, calling for {{business_name}}. Hello, quick question for you.';
+        $this->assertSame($spoken, $agent->fresh()->opening_line);
+        Http::assertSent(fn ($r) => str_ends_with($r->url(), '/create-retell-llm') && $r['begin_message'] === $spoken
+            && str_contains($r['general_prompt'], 'Do not bring up AI.')
+            && str_contains($r['general_prompt'], 'Never say or imply that you are a human.')
+            && ! str_contains($r['general_prompt'], 'AI voice assistant'));
+    }
+
+    public function test_saved_opening_lines_are_updated_to_the_new_wording(): void
+    {
+        $make = fn (string $line) => VoiceAgent::query()->create([
+            'user_id' => $this->user->id, 'organization_id' => $this->org->id, 'name' => 'S', 'business_name' => 'B', 'opening_line' => $line,
+        ]);
+        $old = $make('Hi, this is Sam, an AI assistant calling for B.');
+        $prefixed = $make('This is {{agent_name}}, an AI voice assistant from {{business_name}}. Hello.');
+        $other = $make('Hi from B, we build AI tools.');
+
+        (require database_path('migrations/2026_11_29_100000_remove_ai_from_voice_agent_openings.php'))->up();
+
+        $this->assertSame('Hi, this is Sam, an assistant calling for B.', $old->fresh()->opening_line);
+        $this->assertSame('This is {{agent_name}}, an assistant from {{business_name}}. Hello.', $prefixed->fresh()->opening_line);
+        $this->assertSame('Hi from B, we build AI tools.', $other->fresh()->opening_line);
     }
 }

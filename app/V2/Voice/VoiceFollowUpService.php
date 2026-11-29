@@ -14,10 +14,11 @@ use Throwable;
  * Picks the next action from the real call outcome. Each action is recorded on the
  * session ("followups") so repeated or reordered webhooks never send twice.
  *
- *  appointment booked      -> confirmation email to the prospect (they just agreed to it) + owner alert
- *  interested / requested  -> owner alert with summary and recommended next action
- *  callback                -> owner alert (the scheduler also retries the call)
- *  opted_out / wrong_number / not_interested -> nothing is sent; sales follow-up stops
+ *  appointment booked      -> confirmation email to the prospect (they just agreed to it)
+ *  every finished call     -> email to the owner, only if they switched these emails on
+ *  opted_out / wrong_number / not_interested -> nothing is sent to the prospect; sales follow-up stops
+ *
+ * The notification bell works either way.
  */
 class VoiceFollowUpService
 {
@@ -52,46 +53,60 @@ class VoiceFollowUpService
         $outcome = (string) $session->outcome;
         $this->bell($session, $outcome);
 
-        if ($outcome === '' || in_array($outcome, ['opted_out', 'wrong_number', 'not_interested', 'no_answer', 'voicemail', 'failed', 'completed'], true)) {
-            return;
-        }
-
-        $owner = User::query()->find($session->ownerId());
-
-        $appointment = VoiceAppointment::query()->where('call_session_id', $session->id)->first();
-        if ($appointment) {
-            if ($appointment->status === 'confirmed' && $appointment->prospect_email) {
-                $this->once($session, 'confirmation_email', fn () => Mail::to($appointment->prospect_email)->send(new VoiceFollowUpMail(
-                    'Your appointment is confirmed',
-                    'Hi '.($appointment->prospect_name ?: 'there').',',
-                    array_values(array_filter([
-                        'Thanks for speaking with us. Your appointment is booked for '.$appointment->starts_at->format('l, F j \a\t g:i A T').'.',
-                        $appointment->meeting_url ? 'Join link: '.$appointment->meeting_url : 'A calendar invitation will arrive separately.',
-                        'If you need to change the time, just reply to this email.',
-                    ])),
-                )));
-            }
-        }
-
-        if ($owner && $owner->email && in_array($outcome, ['interested', 'appointment_booked', 'appointment_requested', 'callback'], true)) {
-            $this->once($session, 'owner_alert', fn () => Mail::to($owner->email)->send(new VoiceFollowUpMail(
-                match ($outcome) {
-                    'callback' => 'A prospect asked for a callback',
-                    'appointment_booked' => 'AI call booked an appointment',
-                    'appointment_requested' => 'AI call: appointment needs confirming',
-                    default => 'AI call found an interested lead',
-                },
-                'Hi '.($owner->name ?: 'there').',',
+        $declined = in_array($outcome, ['', 'opted_out', 'wrong_number', 'not_interested', 'no_answer', 'voicemail', 'failed', 'completed'], true);
+        $appointment = $declined ? null : VoiceAppointment::query()->where('call_session_id', $session->id)->first();
+        if ($appointment && $appointment->status === 'confirmed' && $appointment->prospect_email) {
+            $this->once($session, 'confirmation_email', fn () => Mail::to($appointment->prospect_email)->send(new VoiceFollowUpMail(
+                'Your appointment is confirmed',
+                'Hi '.($appointment->prospect_name ?: 'there').',',
                 array_values(array_filter([
-                    'Contact: '.($session->contact?->name ?: $session->to_number).($session->contact?->company ? ' ('.$session->contact->company.')' : ''),
-                    $session->interest_score !== null ? 'Interest score: '.$session->interest_score.'/100' : null,
-                    $session->summary ? 'Summary: '.$session->summary : null,
-                    data_get($session->analysis, 'next_action') ? 'Recommended next action: '.data_get($session->analysis, 'next_action') : null,
-                    $appointment && $appointment->status !== 'confirmed' ? 'The calendar did not confirm the booking. Please confirm the time with the prospect.' : null,
-                    'Review the call: '.url('/ai-calling/history'),
+                    'Thanks for speaking with us. Your appointment is booked for '.$appointment->starts_at->format('l, F j \a\t g:i A T').'.',
+                    $appointment->meeting_url ? 'Join link: '.$appointment->meeting_url : 'A calendar invitation will arrive separately.',
+                    'If you need to change the time, just reply to this email.',
                 ])),
             )));
         }
+
+        $this->emailOwner($session);
+    }
+
+    /** One email to the owner per finished call, only if they switched these emails on. */
+    public function emailOwner(VoiceCallSession $session): void
+    {
+        $outcome = (string) $session->outcome;
+        $owner = User::query()->find($session->ownerId());
+        if ($outcome === '' || ! $owner?->ai_call_emails || blank($owner->email)) {
+            return;
+        }
+
+        $appointment = VoiceAppointment::query()->where('call_session_id', $session->id)->first();
+        $closed = in_array($outcome, ['opted_out', 'wrong_number'], true);
+
+        $this->once($session, 'owner_alert', fn () => Mail::to($owner->email)->send(new VoiceFollowUpMail(
+            match ($outcome) {
+                'appointment_booked' => 'AI call booked an appointment',
+                'appointment_requested' => 'AI call: appointment needs confirming',
+                'interested' => 'AI call found an interested lead',
+                'callback' => 'A prospect asked for a callback',
+                'not_interested' => 'AI call finished: not interested',
+                'no_answer' => 'AI call: no answer',
+                'voicemail' => 'AI call reached voicemail',
+                'opted_out' => 'AI call: they asked not to be called again',
+                'wrong_number' => 'AI call: wrong number',
+                'failed' => 'AI call did not connect',
+                default => 'AI call finished',
+            },
+            'Hi '.($owner->name ?: 'there').',',
+            array_values(array_filter([
+                'Contact: '.($session->contact?->name ?: $session->to_number).($session->contact?->company ? ' ('.$session->contact->company.')' : ''),
+                $session->interest_score !== null ? 'Interest score: '.$session->interest_score.'/100' : null,
+                $session->summary ? 'Summary: '.$session->summary : null,
+                ! $closed && data_get($session->analysis, 'next_action') ? 'Recommended next action: '.data_get($session->analysis, 'next_action') : null,
+                ! $closed && $appointment && $appointment->status !== 'confirmed' ? 'The calendar did not confirm the booking. Please confirm the time with the prospect.' : null,
+                'Review the call: '.url('/ai-calling/history'),
+                'To stop these emails, turn them off at the bottom of the AI Calling overview page.',
+            ])),
+        )));
     }
 
     private function once(VoiceCallSession $session, string $key, callable $send): void

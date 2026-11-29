@@ -1051,6 +1051,11 @@ class CallCalendarService
 
     private function notifyOwnerByEmail(V2Call $call, User $user): void
     {
+        // A booking made on an AI call is covered by the user's choice about emails after calls.
+        if (($call->meta['booked_via'] ?? null) === 'ai_call' && ! $user->ai_call_emails) {
+            return;
+        }
+
         $ownerEmail = trim((string) ($user->email ?? ''));
         if ($ownerEmail === '') {
             return;

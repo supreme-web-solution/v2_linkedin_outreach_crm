@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -24,6 +25,13 @@ class VoiceCallSession extends Model
 
     /** Starts the key of a call someone placed to hear an agent, outside any campaign. */
     public const TEST_KEY_PREFIX = 'test-';
+
+    /** Leaves out calls that were cancelled before anyone's phone could ring. */
+    public function scopeCountsAsCall(Builder $query): void
+    {
+        $query->where('status', '!=', 'skipped')
+            ->where(fn (Builder $q) => $q->whereNull('error')->orWhere('error', '!=', 'never_dispatched'));
+    }
 
     public function isTest(): bool
     {

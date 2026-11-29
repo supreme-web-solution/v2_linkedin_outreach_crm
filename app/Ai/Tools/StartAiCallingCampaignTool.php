@@ -27,7 +27,7 @@ class StartAiCallingCampaignTool extends GatedTool
 
     public function description(): Stringable|string
     {
-        return 'Start or resume one AI Calling campaign. It only runs if the agent is published, a number is connected, contacts with consent exist and the emergency stop is off.';
+        return 'Start or resume one AI Calling campaign. It only runs if the agent is published, a number is connected, there are people to call and the emergency stop is off. A stopped campaign can only be restarted by a person in the app.';
     }
 
     public function schema(JsonSchema $schema): array

@@ -24,8 +24,11 @@ class VoiceComplianceGate
 {
     public function __construct(private readonly VoiceCredits $credits) {}
 
-    /** @return array{type: 'block'|'defer', reason: string}|null */
-    public function check(VoiceCampaign $campaign, VoiceCampaignContact $cc, VoiceContact $contact, ?CarbonInterface $now = null): ?array
+    /**
+     * @param  int|null  $sessionId  the call being dialed, so it does not count against its own daily limit
+     * @return array{type: 'block'|'defer', reason: string}|null
+     */
+    public function check(VoiceCampaign $campaign, VoiceCampaignContact $cc, VoiceContact $contact, ?CarbonInterface $now = null, ?int $sessionId = null): ?array
     {
         $now = $now ? Carbon::instance($now) : now();
 
@@ -60,12 +63,9 @@ class VoiceComplianceGate
             return ['type' => 'block', 'reason' => 'suppressed'];
         }
 
-        if (! in_array($contact->consent_status, (array) config('ai_calling.callable_consent'), true)) {
-            return ['type' => 'block', 'reason' => 'no_consent'];
-        }
-
-        if (blank($contact->consent_evidence)) {
-            return ['type' => 'block', 'reason' => 'no_consent_evidence'];
+        // People are callable without a consent record, but a recorded refusal still stands.
+        if ($contact->consent_status === 'revoked') {
+            return ['type' => 'block', 'reason' => 'opted_out'];
         }
 
         if (! preg_match('/^\+[1-9]\d{6,14}$/', (string) $contact->phone_e164)) {
@@ -98,7 +98,8 @@ class VoiceComplianceGate
 
         $tz = $campaign->timezone ?: 'UTC';
         $startOfDay = $now->copy()->setTimezone($tz)->startOfDay()->utc();
-        $today = VoiceCallSession::query()->where('campaign_id', $campaign->id)->where('created_at', '>=', $startOfDay)->count();
+        $today = VoiceCallSession::query()->countsAsCall()->where('campaign_id', $campaign->id)->where('created_at', '>=', $startOfDay)
+            ->when($sessionId, fn ($q) => $q->whereKeyNot($sessionId))->count();
         if ($today >= $campaign->daily_call_limit) {
             return ['type' => 'defer', 'reason' => 'daily_limit_reached'];
         }

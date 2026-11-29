@@ -113,6 +113,11 @@ class VoiceOutcomeService
         }
 
         $this->applyFollowUp($session);
+
+        // Nobody spoke, so no summary will follow: this is the moment to tell the owner.
+        if ($duration === 0) {
+            $this->followUps->emailOwner($session);
+        }
     }
 
     /** One bell + audit entry when a charge takes the balance below the low-balance line (not on replays). */

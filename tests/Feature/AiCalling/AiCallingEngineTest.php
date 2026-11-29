@@ -14,6 +14,7 @@ use App\Models\VoicePhoneNumber;
 use App\Models\VoiceSuppression;
 use App\Models\VoiceUsageLedger;
 use App\V2\Voice\VoiceCallScheduler;
+use App\V2\Voice\VoiceCampaignService;
 use App\V2\Voice\VoiceContactImporter;
 use App\V2\Voice\VoiceCredits;
 use Carbon\Carbon;
@@ -79,7 +80,7 @@ class AiCallingEngineTest extends TestCase
         return VoiceCampaignContact::query()->create(['campaign_id' => $campaign->id, 'contact_id' => $c->id]);
     }
 
-    public function test_consented_contact_is_queued_and_job_dispatched_once(): void
+    public function test_a_contact_is_queued_and_job_dispatched_once(): void
     {
         Queue::fake();
         (new VoiceCredits)->grant($this->org->id, 100);
@@ -95,20 +96,31 @@ class AiCallingEngineTest extends TestCase
         Queue::assertPushed(PlaceVoiceCallJob::class, 1);
     }
 
-    public function test_unknown_consent_and_missing_evidence_are_never_called(): void
+    public function test_no_consent_record_is_needed_but_a_recorded_refusal_still_blocks(): void
     {
         Queue::fake();
         (new VoiceCredits)->grant($this->org->id, 100);
         $campaign = $this->campaign();
-        $noConsent = $this->enrol($campaign, ['consent_status' => 'unknown']);
-        $noEvidence = $this->enrol($campaign, ['consent_evidence' => null]);
+        $noRecord = $this->enrol($campaign, ['consent_status' => 'unknown', 'consent_evidence' => null]);
+        $refused = $this->enrol($campaign, ['consent_status' => 'revoked']);
 
         $r = app(VoiceCallScheduler::class)->dispatchDue();
 
-        $this->assertSame(0, $r['queued']);
-        $this->assertSame('no_consent', $noConsent->fresh()->skip_reason);
-        $this->assertSame('no_consent_evidence', $noEvidence->fresh()->skip_reason);
-        Queue::assertNothingPushed();
+        $this->assertSame(1, $r['queued']);
+        $this->assertSame('queued', $noRecord->fresh()->status);
+        $this->assertSame(['excluded', 'opted_out'], [$refused->fresh()->status, $refused->fresh()->skip_reason]);
+    }
+
+    public function test_someone_left_out_for_want_of_consent_can_be_added_again(): void
+    {
+        $campaign = $this->campaign();
+        $cc = $this->enrol($campaign, ['consent_status' => 'unknown']);
+        $cc->forceFill(['status' => 'excluded', 'skip_reason' => 'no_consent'])->save();
+
+        $result = app(VoiceCampaignService::class)->addPeople($campaign, [$cc->contact_id]);
+
+        $this->assertSame(1, $result['added']);
+        $this->assertSame(['pending', null], [$cc->fresh()->status, $cc->fresh()->skip_reason]);
     }
 
     public function test_suppressed_and_do_not_call_contacts_are_blocked(): void
@@ -176,18 +188,24 @@ class AiCallingEngineTest extends TestCase
         $this->assertSame(0, $second['queued']); // both slots still in flight
     }
 
-    public function test_import_requires_evidence_and_explicit_country_code(): void
+    public function test_import_needs_a_country_code_and_never_switches_calling_back_on(): void
     {
-        $result = app(VoiceContactImporter::class)->import($this->user->id, $this->org->id, [
-            ['name' => 'A', 'phone' => '+44 7700 900111', 'consent_status' => 'opted_in', 'consent_evidence' => 'Form'],
-            ['name' => 'B', 'phone' => '+44 7700 900222', 'consent_status' => 'opted_in'],
+        $import = fn (array $rows) => app(VoiceContactImporter::class)->import($this->user->id, $this->org->id, $rows);
+        $result = $import([
+            ['name' => 'A', 'phone' => '+44 7700 900111'],
+            ['name' => 'B', 'phone' => '+44 7700 900222', 'consent_status' => 'Opted_Out'],
             ['name' => 'C', 'phone' => '07700 900333'],
         ]);
 
         $this->assertSame(2, $result['created']);
         $this->assertSame(1, $result['invalid']);
-        $this->assertSame('opted_in', VoiceContact::query()->where('phone_e164', '+447700900111')->value('consent_status'));
-        $this->assertSame('unknown', VoiceContact::query()->where('phone_e164', '+447700900222')->value('consent_status'));
+        $contact = fn (string $phone) => VoiceContact::query()->where('phone_e164', $phone)->firstOrFail();
+        $this->assertFalse((bool) $contact('+447700900111')->do_not_call);
+        $this->assertTrue((bool) $contact('+447700900222')->do_not_call);
+
+        $import([['name' => 'B', 'phone' => '+44 7700 900222', 'consent_status' => 'opted_in']]);
+        $this->assertTrue((bool) $contact('+447700900222')->do_not_call);
+        $this->assertSame('revoked', $contact('+447700900222')->consent_status);
     }
 
     private function signed(array $payload, string $key = 'key_test', ?int $ts = null): array

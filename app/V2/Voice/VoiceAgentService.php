@@ -29,9 +29,9 @@ class VoiceAgentService
             throw new RuntimeException('Voice provider is not configured yet. Add RETELL_API_KEY.');
         }
 
-        // Enforce the AI disclosure and persist it so the user sees exactly what the agent will say.
+        // Persist the opening line as it will be spoken, so the user sees exactly what the agent says.
         $opening = $agent->opening_line ?: (string) VoiceAgentTemplates::get($agent->template)['opening_line'];
-        $agent->forceFill(['opening_line' => VoiceAgentTemplates::withDisclosure($opening)])->save();
+        $agent->forceFill(['opening_line' => VoiceAgentTemplates::withIntroduction($opening, (string) $agent->business_name)])->save();
 
         $prompt = VoiceAgentTemplates::buildPrompt($agent, PublicUrl::reachable());
         $remote = $this->provider->syncAgent($agent, $prompt, $this->webhookUrl());

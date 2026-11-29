@@ -81,9 +81,6 @@ return [
         'max_call_seconds' => 600,
     ],
 
-    // Contacts must carry one of these consent statuses to be callable.
-    'callable_consent' => ['opted_in', 'callback_requested'],
-
     'scheduler_batch_size' => 25,
 
     // Concurrency caps across campaigns. Zernio allows 10 concurrent calls per team by default.

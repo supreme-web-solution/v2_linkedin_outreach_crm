@@ -81,12 +81,13 @@ class AiCallingWebController extends Controller
             'usage' => $credits->summary($orgId),
             'kill_switch' => (bool) VoiceSetting::query()->where('organization_id', $orgId)->value('kill_switch') || (bool) config('ai_calling.kill_switch'),
             'recording_enabled' => (bool) VoiceSetting::query()->where('organization_id', $orgId)->value('recording_enabled'),
+            'call_emails' => (bool) $this->user()->ai_call_emails,
             'health' => [
                 'last_event_at' => app(VoiceTracking::class)->lastProviderEventAt(),
                 'needs_attention' => app(VoiceTracking::class)->needsAttention($orgId),
             ],
             'stats' => [
-                'attempted' => (clone $sessions)->count(),
+                'attempted' => (clone $sessions)->countsAsCall()->count(),
                 'answered' => (clone $sessions)->where('duration_seconds', '>', 0)->count(),
                 'interested' => $count('interested') + $count('appointment_requested') + $count('appointment_booked'),
                 'appointments' => VoiceAppointment::query()->where('organization_id', $orgId)->where('status', 'confirmed')->count(),
@@ -265,7 +266,7 @@ class AiCallingWebController extends Controller
         $data['qualification_questions'] = array_values(array_filter($data['qualification_questions'] ?? []));
         $data['language'] = $data['language'] ?? 'en-US';
         if (filled($data['opening_line'] ?? null)) {
-            $data['opening_line'] = VoiceAgentTemplates::withDisclosure($data['opening_line']);
+            $data['opening_line'] = VoiceAgentTemplates::withIntroduction($data['opening_line'], $data['business_name']);
         }
 
         return $data;
@@ -277,12 +278,14 @@ class AiCallingWebController extends Controller
 
         $campaigns = VoiceCampaign::query()
             ->where('organization_id', $orgId)
-            ->with('agent:id,name,template')
+            ->with(['agent:id,name,template,status', 'phoneNumber:id,e164,status'])
             ->withCount([
                 'campaignContacts as contacts_total',
                 'campaignContacts as contacts_pending' => fn ($q) => $q->where('status', 'pending'),
                 'campaignContacts as contacts_excluded' => fn ($q) => $q->where('status', 'excluded'),
-                'sessions as calls_total',
+                'campaignContacts as contacts_waiting' => fn ($q) => $q->whereIn('status', VoiceCampaignService::WAITING),
+                'campaignContacts as contacts_finished' => fn ($q) => $q->whereIn('status', ['completed', 'failed']),
+                'sessions as calls_total' => fn ($q) => $q->countsAsCall(),
                 'sessions as calls_answered' => fn ($q) => $q->where('duration_seconds', '>', 0),
                 'sessions as qualified' => fn ($q) => $q->whereIn('outcome', ['interested', 'appointment_requested', 'appointment_booked']),
             ])
@@ -373,17 +376,14 @@ class AiCallingWebController extends Controller
     public function addLeads(Request $request, int $id, VoiceLeadSource $leads, VoiceContactImporter $importer): RedirectResponse
     {
         $campaign = VoiceCampaign::query()->where('organization_id', $this->orgId())->findOrFail($id);
-        if ($campaign->status === 'stopped') {
-            return back()->with('error', 'This campaign is stopped. Create a new one to call more people.');
-        }
 
         return back()->with('success', $this->addPickedPeople($campaign, $this->pickedPeople($request, $leads), $importer));
     }
 
     /**
-     * The people chosen from lead lists, with the user's statement that they agreed to be called.
+     * The people chosen from lead lists.
      *
-     * @return array{rows: list<array<string, mixed>>, no_code: int, consent_status: string, consent_evidence: string}
+     * @return array{rows: list<array<string, mixed>>, no_code: int}
      */
     private function pickedPeople(Request $request, VoiceLeadSource $leads): array
     {
@@ -394,15 +394,8 @@ class AiCallingWebController extends Controller
             'lists.*.select_all' => ['boolean'],
             'lists.*.lead_ids' => ['array', 'max:'.VoiceLeadSource::MAX_PER_ADD],
             'lists.*.lead_ids.*' => ['integer'],
-            'consent_status' => ['required', Rule::in((array) config('ai_calling.callable_consent'))],
-            'consent_evidence' => ['required', 'string', 'min:10', 'max:500'],
-            'consent_confirmed' => ['accepted'],
         ], [
             'lists.required' => 'Choose who to add.',
-            'consent_status.required' => 'Choose how they agreed to be called.',
-            'consent_evidence.required' => 'Say when and how they agreed.',
-            'consent_evidence.min' => 'Add a little more detail about when and how they agreed.',
-            'consent_confirmed.accepted' => 'Confirm that these people agreed to be called.',
         ]);
 
         $found = $leads->selected($this->user()->id, $d['lists']);
@@ -416,27 +409,21 @@ class AiCallingWebController extends Controller
             throw ValidationException::withMessages(['lists' => 'Add at most '.number_format(VoiceLeadSource::MAX_PER_ADD).' people at a time.']);
         }
 
-        return $found + Arr::only($d, ['consent_status', 'consent_evidence']);
+        return $found;
     }
 
     /**
-     * @param  array{rows: list<array<string, mixed>>, no_code: int, consent_status: string, consent_evidence: string}  $picked
+     * @param  array{rows: list<array<string, mixed>>, no_code: int}  $picked
      * @return string what happened, in words for the user
      */
     private function addPickedPeople(VoiceCampaign $campaign, array $picked, VoiceContactImporter $importer): string
     {
         $user = $this->user();
-        $consent = [
-            'consent_status' => $picked['consent_status'],
-            'consent_evidence' => $picked['consent_evidence'],
-            'consent_source' => mb_substr('Confirmed by '.$user->name, 0, 120),
-        ];
-
-        $imported = $importer->import($user->id, $this->orgId(), array_map(fn (array $row) => $row + $consent, $picked['rows']), 'leads:campaign-'.$campaign->id);
+        $imported = $importer->import($user->id, $this->orgId(), $picked['rows'], 'leads:campaign-'.$campaign->id);
         $res = app(VoiceCampaignService::class)->addPeople($campaign, $imported['contact_ids']);
 
         $this->audit('leads_added', "Added people from lead lists to {$campaign->name}", 'voice_campaign', $campaign->id, $res + [
-            'without_country_code' => $picked['no_code'], 'consent_status' => $picked['consent_status'], 'consent_evidence' => $picked['consent_evidence'],
+            'without_country_code' => $picked['no_code'],
         ]);
 
         $people = fn (int $n) => $n === 1 ? '1 person' : number_format($n).' people';
@@ -456,7 +443,7 @@ class AiCallingWebController extends Controller
 
         $rows = $this->parseCsv((string) $request->input('csv'));
         if ($rows === []) {
-            return back()->with('error', 'No rows found. The first line must be a header (name,phone,company,consent_status,consent_evidence).');
+            return back()->with('error', 'No rows found. The first line must be a header (name,phone,company).');
         }
         if (count($rows) > 5000) {
             return back()->with('error', 'Import at most 5,000 contacts at a time.');
@@ -465,16 +452,15 @@ class AiCallingWebController extends Controller
         $user = $this->user();
         $res = $importer->import($user->id, $this->orgId(), $rows, 'csv:campaign-'.$campaign->id);
 
-        app(VoiceCampaignService::class)->addPeople($campaign, $res['contact_ids']);
+        $enrolled = app(VoiceCampaignService::class)->addPeople($campaign, $res['contact_ids']);
 
         $this->audit('contacts_imported', "Imported contacts into {$campaign->name}", 'voice_campaign', $campaign->id, [
-            'created' => $res['created'], 'updated' => $res['updated'], 'invalid' => $res['invalid'], 'without_consent' => $res['no_consent'],
-        ], $res['no_consent'] > 0 ? 'warning' : 'info');
+            'created' => $res['created'], 'updated' => $res['updated'], 'invalid' => $res['invalid'], 'left_off' => $enrolled['blocked'],
+        ]);
 
-        return back()->with('success', sprintf(
-            '%d added, %d updated, %d invalid. %d without consent evidence will never be called.',
-            $res['created'], $res['updated'], $res['invalid'], $res['no_consent'],
-        ));
+        $summary = sprintf('%d added, %d updated, %d invalid.', $res['created'], $res['updated'], $res['invalid']);
+
+        return back()->with('success', $enrolled['blocked'] ? $summary." {$enrolled['blocked']} left off: they asked not to be called." : $summary);
     }
 
     /** @return list<array<string, string>> */
@@ -500,11 +486,36 @@ class AiCallingWebController extends Controller
     public function setCampaignStatus(Request $request, int $id): RedirectResponse
     {
         $campaign = VoiceCampaign::query()->where('organization_id', $this->orgId())->with(['agent', 'phoneNumber'])->findOrFail($id);
-        $action = $request->validate(['action' => ['required', Rule::in(['start', 'pause', 'resume', 'stop'])]])['action'];
+        $d = $request->validate([
+            'action' => ['required', Rule::in(array_keys(VoiceCampaignService::ACTIONS))],
+            'agent_id' => ['nullable', 'integer'],
+            'phone_number_id' => ['nullable', 'integer'],
+        ]);
 
-        $result = app(VoiceCampaignService::class)->setStatus($campaign, $action, $request->user());
+        if ($d['action'] === 'restart' && $campaign->status === 'stopped') {
+            $this->replaceUnavailable($campaign, $d);
+        }
+
+        $result = app(VoiceCampaignService::class)->setStatus($campaign, $d['action'], $request->user());
 
         return back()->with($result['ok'] ? 'success' : 'error', $result['message']);
+    }
+
+    /**
+     * A stopped campaign can outlive its agent or number, so restarting it may name new ones.
+     * Ones that still work are never swapped here. Saved only if the restart goes ahead.
+     *
+     * @param  array{agent_id?: int|null, phone_number_id?: int|null}  $d
+     */
+    private function replaceUnavailable(VoiceCampaign $campaign, array $d): void
+    {
+        if ($campaign->agent?->status !== 'published' && ! empty($d['agent_id'])) {
+            $campaign->agent()->associate($this->agentQuery()->where('status', 'published')->findOrFail($d['agent_id']));
+        }
+        if ($campaign->phoneNumber?->status !== 'active' && ! empty($d['phone_number_id'])) {
+            $campaign->phoneNumber()->associate(VoicePhoneNumber::query()
+                ->where('organization_id', $this->orgId())->where('status', 'active')->findOrFail($d['phone_number_id']));
+        }
     }
 
     /** Calls the number typed in, so the user can hear an agent before it calls anyone else. */
@@ -518,10 +529,8 @@ class AiCallingWebController extends Controller
             'phone_number_id' => ['required', 'integer'],
             'to' => ['required', 'string', 'max:40'],
             'name' => ['nullable', 'string', 'max:80'],
-            'confirmed' => ['accepted'],
         ], [
             'to.required' => 'Enter your phone number.',
-            'confirmed.accepted' => 'Confirm that this is your number, or that its owner expects the call.',
         ]);
         if ($validator->fails()) {
             $field = (string) $validator->errors()->keys()[0];
@@ -713,6 +722,16 @@ class AiCallingWebController extends Controller
         return back()->with('success', $on
             ? 'Call recording enabled. Republish your agents to apply it. You are responsible for recording consent where the law requires it.'
             : 'Call recording disabled. Republish your agents to apply it.');
+    }
+
+    /** Emails after calls are each person's own choice, and off until they turn them on. */
+    public function toggleCallEmails(Request $request): RedirectResponse
+    {
+        $on = $request->boolean('on');
+        $this->user()->forceFill(['ai_call_emails' => $on])->save();
+        $this->audit($on ? 'call_emails_enabled' : 'call_emails_disabled', $on ? 'Turned on emails after calls' : 'Turned off emails after calls');
+
+        return back()->with('success', $on ? 'You will get an email after every call.' : 'Emails after calls are off.');
     }
 
     public function toggleKillSwitch(Request $request): RedirectResponse

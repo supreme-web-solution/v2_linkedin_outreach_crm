@@ -224,7 +224,8 @@ const needsPublish = (a: Agent) =>
                     class="flex items-center gap-2 text-xs text-muted-foreground"
                 >
                     <ShieldCheck class="size-4 shrink-0 text-emerald-600" />
-                    Says it is an AI, stops when asked, never invents prices.
+                    Stops when asked, never invents prices, never claims to be
+                    human.
                 </p>
                 <Button type="submit" size="lg" :disabled="form.processing">
                     <Mic class="size-4" />

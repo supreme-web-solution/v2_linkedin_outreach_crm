@@ -7,6 +7,7 @@ use App\Mail\VoiceFollowUpMail;
 use App\Models\User;
 use App\Models\V2Call;
 use App\Models\V2Organization;
+use App\Models\V2OrganizationUser;
 use App\Models\VoiceAgent;
 use App\Models\VoiceAppointment;
 use App\Models\VoiceCallSession;
@@ -16,6 +17,7 @@ use App\Models\VoiceContact;
 use App\Models\VoicePhoneNumber;
 use App\V2\Services\CallCalendarService;
 use App\V2\Voice\VoiceFollowUpService;
+use App\V2\Voice\VoiceOutcomeService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Mockery;
@@ -140,6 +142,7 @@ class AiCallingBookingTest extends TestCase
     public function test_follow_ups_send_once_after_a_confirmed_booking(): void
     {
         Mail::fake();
+        $this->owner->forceFill(['ai_call_emails' => true])->save();
         $this->mockCalendar(true);
         $this->tool('book_appointment', ['start' => $this->slotStart, 'email' => 'pat@example.com', 'name' => 'Pat'])->assertOk();
 
@@ -167,5 +170,69 @@ class AiCallingBookingTest extends TestCase
         Mail::assertSent(VoiceFollowUpMail::class, 2); // one to the prospect, one to the owner, never repeated
         Mail::assertSent(VoiceFollowUpMail::class, fn ($m) => $m->hasTo('pat@example.com'));
         Mail::assertSent(VoiceFollowUpMail::class, fn ($m) => $m->hasTo($this->owner->email));
+    }
+
+    public function test_the_owner_is_not_emailed_unless_they_turned_it_on(): void
+    {
+        Mail::fake();
+        VoiceAppointment::query()->create([
+            'organization_id' => $this->session->organization_id, 'call_session_id' => $this->session->id,
+            'prospect_email' => 'pat@example.com', 'starts_at' => now()->addDay(), 'status' => 'confirmed',
+        ]);
+        $this->session->forceFill(['status' => 'ended', 'outcome' => 'appointment_booked'])->save();
+
+        app(VoiceFollowUpService::class)->run($this->session->fresh());
+
+        // The person who booked still gets their confirmation; the owner hears through the bell only.
+        Mail::assertSent(VoiceFollowUpMail::class, 1);
+        Mail::assertSent(VoiceFollowUpMail::class, fn ($m) => $m->hasTo('pat@example.com'));
+        $this->assertArrayHasKey('bell_appointment_booked', (array) $this->session->fresh()->followups);
+    }
+
+    public function test_once_turned_on_the_owner_is_emailed_after_every_call(): void
+    {
+        Mail::fake();
+        $this->owner->forceFill(['ai_call_emails' => true])->save();
+        $ended = ['event' => 'call_ended', 'call_id' => 'call_b1', 'call' => ['call_id' => 'call_b1', 'duration_ms' => 0, 'disconnection_reason' => 'dial_no_answer']];
+
+        app(VoiceOutcomeService::class)->handle($ended);
+        app(VoiceOutcomeService::class)->handle($ended);
+
+        Mail::assertSent(VoiceFollowUpMail::class, 1);
+        Mail::assertSent(VoiceFollowUpMail::class, fn ($m) => $m->hasTo($this->owner->email) && $m->subjectLine === 'AI call: no answer');
+    }
+
+    public function test_an_answered_call_is_emailed_once_the_summary_is_ready(): void
+    {
+        Mail::fake();
+        $this->owner->forceFill(['ai_call_emails' => true])->save();
+        $call = ['call_id' => 'call_b1', 'duration_ms' => 40000, 'disconnection_reason' => 'user_hangup'];
+        $outcomes = app(VoiceOutcomeService::class);
+
+        $outcomes->handle(['event' => 'call_ended', 'call_id' => 'call_b1', 'call' => $call]);
+        Mail::assertNothingSent();
+
+        $outcomes->handle(['event' => 'call_analyzed', 'call_id' => 'call_b1', 'call' => $call + [
+            'call_analysis' => ['call_summary' => 'Not for them.', 'custom_analysis_data' => ['interested' => false]],
+        ]]);
+
+        Mail::assertSent(VoiceFollowUpMail::class, fn ($m) => $m->subjectLine === 'AI call finished: not interested' && in_array('Summary: Not for them.', $m->lines, true));
+    }
+
+    public function test_the_email_switch_belongs_to_each_person_and_starts_off(): void
+    {
+        config()->set('billing.require_entitlement', false);
+        $org = V2Organization::query()->findOrFail($this->session->organization_id);
+        V2OrganizationUser::query()->create(['organization_id' => $org->id, 'user_id' => $this->owner->id, 'role' => 'owner', 'capabilities' => ['*'], 'status' => 'active']);
+        $this->owner->forceFill(['current_organization_id' => $org->id])->save();
+        $teammate = User::factory()->create();
+
+        $this->actingAs($this->owner)->get('/ai-calling')->assertInertia(fn ($p) => $p->where('call_emails', false));
+        $this->actingAs($this->owner)->post('/ai-calling/call-emails', ['on' => true])->assertSessionHas('success');
+        $this->actingAs($this->owner)->get('/ai-calling')->assertInertia(fn ($p) => $p->where('call_emails', true));
+        $this->assertFalse((bool) $teammate->fresh()->ai_call_emails);
+
+        $this->actingAs($this->owner)->post('/ai-calling/call-emails', ['on' => false])->assertSessionHas('success');
+        $this->assertFalse($this->owner->fresh()->ai_call_emails);
     }
 }

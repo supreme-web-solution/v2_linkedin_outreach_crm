@@ -42,7 +42,6 @@ const agent = ref<number | string>('');
 const from = ref<number | string>('');
 const to = ref('');
 const yourName = ref('');
-const confirmed = ref(false);
 const error = ref('');
 const placing = ref(false);
 const ending = ref(false);
@@ -193,7 +192,6 @@ watch(open, (isOpen) => {
         props.numbers.find((n) => n.id === props.numberId)?.id ??
         props.numbers[0]?.id ??
         '';
-    confirmed.value = false;
     error.value = '';
     ending.value = false;
     call.value = null;
@@ -223,7 +221,6 @@ async function place() {
         phone_number_id: Number(from.value),
         to: to.value,
         name: yourName.value,
-        confirmed: confirmed.value,
     });
     placing.value = false;
 
@@ -392,14 +389,6 @@ const field =
                         class="mt-1.5 font-normal"
                     />
                 </label>
-                <label class="flex items-start gap-2.5 text-sm">
-                    <input
-                        v-model="confirmed"
-                        type="checkbox"
-                        class="mt-0.5 size-4 shrink-0 accent-primary"
-                    />
-                    This is my number, or its owner expects this call.
-                </label>
                 <p v-if="error" role="alert" class="text-sm text-destructive">
                     {{ error }}
                 </p>
@@ -407,7 +396,7 @@ const field =
                     type="submit"
                     size="lg"
                     class="w-full"
-                    :disabled="placing || !to.trim() || !confirmed"
+                    :disabled="placing || !to.trim()"
                 >
                     <PhoneCall class="size-4" />
                     {{ placing ? 'Calling…' : 'Call me now' }}

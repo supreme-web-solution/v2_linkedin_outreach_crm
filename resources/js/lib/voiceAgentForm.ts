@@ -51,16 +51,16 @@ const knowledgeKeys = [
     'objections',
 ];
 
-/** The server puts this in front of any opening line that does not say it is an AI. */
-export function withDisclosure(line: string): string {
+/** The server puts this in front of any opening line that does not name the business. */
+export function withIntroduction(line: string, businessName: string): string {
     const text = line.trim();
+    const named = ['{{business_name}}', businessName.trim()].some(
+        (name) => name && text.toLowerCase().includes(name.toLowerCase()),
+    );
 
-    return text &&
-        /\b(AI|A\.I\.|artificial|automated|virtual assistant|digital assistant)\b/i.test(
-            text,
-        )
+    return named
         ? text
-        : `This is {{agent_name}}, an AI assistant calling for {{business_name}}. ${text}`;
+        : `This is {{agent_name}}, calling for {{business_name}}. ${text}`.trim();
 }
 
 export function agentSettings(
@@ -82,14 +82,7 @@ export function agentSettings(
         speaking_speed: saved.speaking_speed ?? 'normal',
         // Standard wording is left blank, so it follows the caller type if that changes.
         objective: objective === standard?.objective ? '' : objective,
-        opening_line:
-            standard &&
-            [
-                standard.opening_line,
-                withDisclosure(standard.opening_line),
-            ].includes(opening)
-                ? ''
-                : opening,
+        opening_line: opening === standard?.opening_line ? '' : opening,
         knowledge: Object.fromEntries(
             [
                 ...new Set([

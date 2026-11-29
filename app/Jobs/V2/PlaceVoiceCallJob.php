@@ -40,8 +40,8 @@ class PlaceVoiceCallJob implements ShouldQueue
             return;
         }
 
-        // Re-check immediately before dialing: consent or suppression may have changed while queued.
-        $verdict = $gate->check($campaign, $cc, $contact);
+        // Re-check immediately before dialing: someone may have asked not to be called while it was queued.
+        $verdict = $gate->check($campaign, $cc, $contact, sessionId: $session->id);
         if ($verdict) {
             $session->forceFill(['status' => 'skipped', 'error' => $verdict['reason']])->save();
             app(VoiceAudit::class)->forSession($session, 'call_blocked_at_dial', 'Call stopped by compliance check just before dialing: '.$verdict['reason'], ['reason' => $verdict['reason']], 'warning');
