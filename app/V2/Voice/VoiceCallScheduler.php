@@ -30,6 +30,7 @@ class VoiceCallScheduler
             ->with(['agent', 'phoneNumber'])
             ->each(function (VoiceCampaign $campaign) use (&$stats) {
                 $r = $this->dispatchForCampaign($campaign);
+                app(VoiceCampaignService::class)->completeIfDone($campaign);
                 foreach ($r as $k => $v) {
                     $stats[$k] += $v;
                 }

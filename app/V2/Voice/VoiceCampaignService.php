@@ -5,6 +5,7 @@ namespace App\V2\Voice;
 use App\Models\User;
 use App\Models\VoiceAgent;
 use App\Models\VoiceCampaign;
+use App\Models\VoiceCallSession;
 use App\Models\VoiceCampaignContact;
 use App\Models\VoiceContact;
 use App\Models\VoiceSetting;
@@ -20,15 +21,41 @@ class VoiceCampaignService
 {
     /** Each action and the statuses it is allowed from. */
     public const ACTIONS = [
-        'start' => ['draft'],
+        'start' => ['draft', 'completed'],
         'pause' => ['running'],
         'resume' => ['paused'],
-        'restart' => ['stopped'],
+        'restart' => ['stopped', 'completed'],
         'stop' => ['draft', 'running', 'paused'],
     ];
 
     /** People in these states still have a call ahead of them. */
     public const WAITING = ['pending', 'queued', 'calling'];
+
+    /** Campaigns that can be deleted: not while they may still place calls. */
+    public const DELETABLE = ['draft', 'stopped', 'completed'];
+
+    /**
+     * A running campaign is complete once nobody is left to call and no call is still in progress.
+     * Someone who was blocked or left out is not waiting, so they do not hold it open.
+     */
+    public function completeIfDone(VoiceCampaign $campaign): bool
+    {
+        if ($campaign->status !== 'running') {
+            return false;
+        }
+
+        $waiting = $campaign->campaignContacts()->whereIn('status', self::WAITING)->exists();
+        $inCall = VoiceCallSession::query()->where('campaign_id', $campaign->id)
+            ->whereIn('status', VoiceCallSession::ACTIVE_STATUSES)->exists();
+
+        if ($waiting || $inCall) {
+            return false;
+        }
+
+        $campaign->forceFill(['status' => 'completed'])->save();
+
+        return true;
+    }
 
     public function __construct(private readonly VoiceAudit $audit) {}
 

@@ -555,6 +555,45 @@ class AiCallingWebController extends Controller
         return $rows;
     }
 
+    /** A campaign can be deleted once it is stopped, completed or not started. Its call history is kept. */
+    public function destroyCampaign(int $id): RedirectResponse
+    {
+        $campaign = VoiceCampaign::query()->where('organization_id', $this->orgId())->findOrFail($id);
+
+        if (! in_array($campaign->status, VoiceCampaignService::DELETABLE, true)) {
+            return back()->with('error', "Stop {$campaign->name} before you delete it.");
+        }
+
+        $name = $campaign->name;
+        $campaign->delete();
+        $this->audit('campaign_deleted', "Deleted campaign {$name}", 'voice_campaign', $id);
+
+        return back()->with('success', "Deleted {$name}.");
+    }
+
+    public function bulkDestroyCampaigns(Request $request): RedirectResponse
+    {
+        $d = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer'],
+        ]);
+
+        $found = VoiceCampaign::query()->where('organization_id', $this->orgId())->whereIn('id', $d['ids'])->get();
+        $deletable = $found->filter(fn (VoiceCampaign $c) => in_array($c->status, VoiceCampaignService::DELETABLE, true));
+
+        foreach ($deletable as $campaign) {
+            $this->audit('campaign_deleted', "Deleted campaign {$campaign->name}", 'voice_campaign', $campaign->id);
+            $campaign->delete();
+        }
+
+        $skipped = $found->count() - $deletable->count();
+        $message = $deletable->count().' '.($deletable->count() === 1 ? 'campaign' : 'campaigns').' deleted.';
+
+        return back()->with('success', $skipped > 0
+            ? $message." {$skipped} still running or paused: stop them first."
+            : $message);
+    }
+
     public function setCampaignStatus(Request $request, int $id): RedirectResponse
     {
         $campaign = VoiceCampaign::query()->where('organization_id', $this->orgId())->with(['agent', 'phoneNumber'])->findOrFail($id);

@@ -210,6 +210,8 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
         Route::post('campaigns', [$c, 'storeCampaign'])->name('campaigns.store');
         Route::post('campaigns/{id}/contacts', [$c, 'addContacts'])->whereNumber('id')->name('campaigns.contacts');
         Route::post('campaigns/{id}/status', [$c, 'setCampaignStatus'])->whereNumber('id')->name('campaigns.status');
+        Route::post('campaigns/bulk-delete', [$c, 'bulkDestroyCampaigns'])->name('campaigns.bulk-destroy');
+        Route::delete('campaigns/{id}', [$c, 'destroyCampaign'])->whereNumber('id')->name('campaigns.destroy');
         Route::post('campaigns/{id}/leads', [$c, 'addLeads'])->whereNumber('id')->name('campaigns.leads');
         Route::get('lead-lists', [$c, 'leadLists'])->name('lead-lists');
         Route::get('lead-lists/people', [$c, 'leadListPeople'])->name('lead-lists.people');

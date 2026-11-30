@@ -29,6 +29,7 @@ import {
     Square,
     Star,
     Ticket,
+    Trash2,
     UserPlus,
     X,
 } from '@lucide/vue';
@@ -204,6 +205,49 @@ function testCall(c?: Campaign) {
         numberId: c?.phone_number_id ?? undefined,
     };
     testOpen.value = true;
+}
+
+// Only campaigns that cannot place calls can be deleted.
+const deletable = (c: Campaign) =>
+    ['draft', 'stopped', 'completed'].includes(c.status);
+const selectedIds = ref<number[]>([]);
+
+function toggleSelected(id: number) {
+    selectedIds.value = selectedIds.value.includes(id)
+        ? selectedIds.value.filter((x) => x !== id)
+        : [...selectedIds.value, id];
+}
+
+function deleteCampaign(c: Campaign) {
+    if (
+        !confirm(
+            `Delete "${c.name}"? Its call history stays in the activity log.`,
+        )
+    ) {
+        return;
+    }
+
+    router.delete(`/ai-calling/campaigns/${c.id}`, { preserveScroll: true });
+}
+
+function deleteSelected() {
+    if (
+        !selectedIds.value.length ||
+        !confirm(
+            `Delete ${selectedIds.value.length} campaign(s)? Any that are running or paused are skipped.`,
+        )
+    ) {
+        return;
+    }
+
+    router.post(
+        '/ai-calling/campaigns/bulk-delete',
+        { ids: selectedIds.value },
+        {
+            preserveScroll: true,
+            onSuccess: () => (selectedIds.value = []),
+        },
+    );
 }
 
 function act(c: Campaign, action: 'start' | 'pause' | 'resume' | 'stop') {
@@ -589,12 +633,37 @@ const chip = (active: boolean) => [
 
         <section v-if="campaigns.total">
             <h2 class="mb-3 text-lg font-semibold">Your campaigns</h2>
+            <div
+                v-if="selectedIds.length"
+                class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-card px-4 py-2 text-sm"
+            >
+                <span>{{ selectedIds.length }} selected</span>
+                <div class="flex gap-2">
+                    <Button size="sm" variant="ghost" @click="selectedIds = []"
+                        >Clear</Button
+                    >
+                    <Button
+                        size="sm"
+                        variant="destructive"
+                        @click="deleteSelected"
+                        ><Trash2 class="size-4" /> Delete selected</Button
+                    >
+                </div>
+            </div>
             <div class="space-y-4">
                 <article
                     v-for="c in campaigns.data"
                     :key="c.id"
                     class="relative overflow-hidden rounded-2xl border bg-card p-5 shadow-sm transition hover:shadow-md"
                 >
+                    <input
+                        v-if="deletable(c)"
+                        type="checkbox"
+                        class="absolute top-4 right-4 z-10 size-4"
+                        :checked="selectedIds.includes(c.id)"
+                        :aria-label="`Select ${c.name}`"
+                        @change="toggleSelected(c.id)"
+                    />
                     <div
                         class="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b to-transparent opacity-60"
                         :class="voicePersona(c.agent?.template).glow"
@@ -646,7 +715,7 @@ const chip = (active: boolean) => [
                                 ><Pause class="size-4" /> Pause</Button
                             >
                             <Button
-                                v-if="c.status === 'stopped'"
+                                v-if="['stopped', 'completed'].includes(c.status)"
                                 size="sm"
                                 :variant="
                                     needsPeople(c) ? 'outline' : 'default'
@@ -682,6 +751,14 @@ const chip = (active: boolean) => [
                                 class="text-destructive"
                                 @click="act(c, 'stop')"
                                 ><Square class="size-4" /> Stop</Button
+                            >
+                            <Button
+                                v-if="deletable(c)"
+                                size="sm"
+                                variant="ghost"
+                                class="text-destructive"
+                                @click="deleteCampaign(c)"
+                                ><Trash2 class="size-4" /> Delete</Button
                             >
                         </div>
                     </div>
