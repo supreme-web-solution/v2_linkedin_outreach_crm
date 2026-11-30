@@ -6,6 +6,7 @@ use App\Jobs\V2\PlaceVoiceCallJob;
 use App\Models\VoiceCallSession;
 use App\Models\VoiceCampaign;
 use App\Models\VoiceCampaignContact;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -96,6 +97,8 @@ class VoiceCallScheduler
         $stats = ['queued' => 0, 'blocked' => 0, 'deferred' => 0];
 
         if (! $campaign->agent || $campaign->agent->status !== 'published' || ! $campaign->phoneNumber || $campaign->phoneNumber->status !== 'active') {
+            $this->logWaiting($campaign, ['agent_or_number_not_ready' => 1]);
+
             return $stats;
         }
 
@@ -124,6 +127,9 @@ class VoiceCallScheduler
             ->limit($slots * 5)
             ->get();
 
+        /** @var array<string, int> $waits people held back this pass, by reason */
+        $waits = [];
+
         foreach ($candidates as $cc) {
             if ($stats['queued'] >= $slots) {
                 break;
@@ -148,6 +154,7 @@ class VoiceCallScheduler
 
             if ($verdict) {
                 $stats['deferred']++;
+                $waits[$verdict['reason']] = ($waits[$verdict['reason']] ?? 0) + 1;
                 // Campaign-wide conditions (limits, credits, kill switch) will not change per contact.
                 if (in_array($verdict['reason'], ['global_kill_switch', 'org_kill_switch', 'insufficient_credits', 'daily_limit_reached', 'campaign_not_running'], true)) {
                     break;
@@ -188,6 +195,58 @@ class VoiceCallScheduler
             $stats['queued']++;
         }
 
+        $this->logWaiting($campaign, $waits);
+
         return $stats;
+    }
+
+    /**
+     * Say in the campaign's Activity log why people are waiting, so a running campaign is never a mystery.
+     * Logged at most once an hour per campaign and set of reasons, so the scheduler does not repeat it every minute.
+     *
+     * @param  array<string, int>  $waits  people held back, by reason
+     */
+    private function logWaiting(VoiceCampaign $campaign, array $waits): void
+    {
+        if ($waits === []) {
+            return;
+        }
+
+        ksort($waits);
+        $key = 'voice-wait:'.$campaign->id.':'.implode(',', array_keys($waits));
+        if (! Cache::add($key, true, now()->addHour())) {
+            return;
+        }
+
+        $parts = [];
+        foreach ($waits as $reason => $count) {
+            $parts[] = self::waitLabel($reason, $count);
+        }
+
+        app(VoiceAudit::class)->system(
+            (int) $campaign->organization_id,
+            'campaign_waiting',
+            "Campaign {$campaign->name} is waiting: ".implode('; ', $parts).'.',
+            'voice_campaign',
+            $campaign->id,
+            ['reasons' => $waits],
+        );
+    }
+
+    private static function waitLabel(string $reason, int $count): string
+    {
+        $people = $count === 1 ? '1 person' : "{$count} people";
+
+        return match ($reason) {
+            'timezone_unknown' => "{$people} has no time zone yet (add a timezone or a country code), so they cannot be called",
+            'outside_calling_hours' => "{$people} outside calling hours in their local time",
+            'daily_limit_reached' => 'daily call limit reached, resumes tomorrow',
+            'insufficient_credits' => 'no credits left (top up to continue)',
+            'global_kill_switch', 'org_kill_switch' => 'the emergency stop is on',
+            'addon_not_active' => 'AI Calling is not active on the owner\'s account',
+            'campaign_not_running' => 'campaign is not running',
+            'agent_or_number_not_ready' => 'the voice agent or phone number is not ready',
+            default => "{$people} waiting ({$reason})",
+        };
     }
 }
