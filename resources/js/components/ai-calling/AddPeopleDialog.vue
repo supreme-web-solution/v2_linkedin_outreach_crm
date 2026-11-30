@@ -32,11 +32,12 @@ const csvColumns = [
     'timezone',
 ];
 const sampleRows = [
-    ['Ada Okafor', '+2348031234567', 'Acme Ltd', 'Operations Manager', 'NG', 'Africa/Lagos'],
-    ['James Carter', '+447911123456', 'Brightline', 'Founder', 'GB', 'Europe/London'],
+    ['Sarah Mitchell', '+447911123456', 'Brightline', 'Founder', 'GB', 'Europe/London'],
+    ['Daniel Tremblay', '+14165550132', 'Northwind', 'Sales Director', 'CA', 'America/Toronto'],
 ];
 
 const csv = ref('');
+const selectedFile = ref<File | null>(null);
 const fileName = ref('');
 const uploading = ref(false);
 
@@ -64,6 +65,7 @@ watch(open, (isOpen) => {
         form.clearErrors();
         tab.value = 'leads';
         csv.value = '';
+        selectedFile.value = null;
         fileName.value = '';
     }
 });
@@ -93,14 +95,16 @@ function addLeads() {
 }
 
 function importCsv() {
-    if (!props.campaign) {
+    if (!props.campaign || !selectedFile.value) {
         return;
     }
 
+    // The file goes up as it is, so CSV, Excel and OpenDocument are all read by the server.
     router.post(
         `/ai-calling/campaigns/${props.campaign.id}/contacts`,
-        { csv: csv.value },
+        { file: selectedFile.value },
         {
+            forceFormData: true,
             preserveScroll: true,
             onStart: () => (uploading.value = true),
             onFinish: () => (uploading.value = false),
@@ -113,8 +117,13 @@ function readFile(e: Event) {
     const f = (e.target as HTMLInputElement).files?.[0];
 
     if (f) {
+        selectedFile.value = f;
         fileName.value = f.name;
-        f.text().then((t) => (csv.value = t));
+        csv.value = '';
+        // Only CSV can be previewed here. Excel and OpenDocument files are checked on import.
+        if (/\.(csv|txt)$/i.test(f.name)) {
+            f.text().then((t) => (csv.value = t));
+        }
     }
 }
 
@@ -169,8 +178,9 @@ const tabs = [
                         class="flex flex-wrap items-center justify-between gap-2"
                     >
                         <p class="text-sm text-muted-foreground">
-                            Fill in our template, then upload it. Phone numbers
-                            need a country code, like +234…
+                            Fill in our template, then upload it as CSV, Excel
+                            or OpenDocument. Phone numbers need a country code,
+                            like +44… or +1…
                         </p>
                         <Button
                             type="button"
@@ -228,7 +238,7 @@ const tabs = [
                         }}</span>
                         <input
                             type="file"
-                            accept=".csv,text/csv"
+                            accept=".csv,.txt,.xlsx,.xls,.ods"
                             class="sr-only"
                             @change="readFile"
                         />
@@ -300,7 +310,7 @@ const tabs = [
                     <Button
                         v-else
                         type="button"
-                        :disabled="!previewRows.length || uploading"
+                        :disabled="!selectedFile || uploading"
                         @click="importCsv"
                     >
                         <Upload class="size-4" />

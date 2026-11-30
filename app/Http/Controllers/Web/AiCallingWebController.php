@@ -40,6 +40,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use App\V2\Outreach\OutreachSpreadsheetReader;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -474,9 +476,14 @@ class AiCallingWebController extends Controller
     public function addContacts(Request $request, int $id, VoiceContactImporter $importer): RedirectResponse
     {
         $campaign = VoiceCampaign::query()->where('organization_id', $this->orgId())->findOrFail($id);
-        $request->validate(['csv' => ['required', 'string', 'max:500000']]);
+        $request->validate([
+            'file' => ['required_without:csv', 'file', 'max:10240', 'mimes:csv,txt,xlsx,xls,ods'],
+            'csv' => ['required_without:file', 'nullable', 'string', 'max:500000'],
+        ]);
 
-        $rows = $this->parseCsv((string) $request->input('csv'));
+        $rows = $request->hasFile('file')
+            ? $this->rowsFromUpload($request->file('file'))
+            : $this->parseCsv((string) $request->input('csv'));
         if ($rows === []) {
             return back()->with('error', 'No rows found. The first line must be a header (name,phone,company).');
         }
@@ -499,6 +506,36 @@ class AiCallingWebController extends Controller
     }
 
     /** @return list<array<string, string>> */
+    /**
+     * Rows from an uploaded CSV, Excel or OpenDocument file, keyed by the header names.
+     *
+     * @return list<array<string, string>>
+     */
+    private function rowsFromUpload(UploadedFile $file): array
+    {
+        try {
+            $sheet = app(OutreachSpreadsheetReader::class)->read($file);
+        } catch (\InvalidArgumentException $e) {
+            throw ValidationException::withMessages(['file' => $e->getMessage()]);
+        }
+
+        $headers = array_map(fn ($h) => strtolower(trim((string) $h)), $sheet['headers']);
+        $rows = [];
+        foreach ($sheet['rows'] as $cells) {
+            $row = [];
+            foreach ($headers as $i => $header) {
+                if ($header !== '') {
+                    $row[$header] = trim((string) ($cells[$i] ?? ''));
+                }
+            }
+            if (array_filter($row, fn ($v) => $v !== '')) {
+                $rows[] = $row;
+            }
+        }
+
+        return $rows;
+    }
+
     private function parseCsv(string $text): array
     {
         $lines = preg_split('/\r\n|\r|\n/', trim($text)) ?: [];
