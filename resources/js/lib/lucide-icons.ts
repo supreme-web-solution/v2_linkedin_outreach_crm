@@ -50,6 +50,7 @@ export { default as Eraser } from '@lucide/vue/dist/esm/icons/eraser.mjs';
 export { default as ExternalLink } from '@lucide/vue/dist/esm/icons/external-link.mjs';
 export { default as EyeOff } from '@lucide/vue/dist/esm/icons/eye-off.mjs';
 export { default as Eye } from '@lucide/vue/dist/esm/icons/eye.mjs';
+export { default as FileDown } from '@lucide/vue/dist/esm/icons/file-down.mjs';
 export { default as FileSpreadsheet } from '@lucide/vue/dist/esm/icons/file-spreadsheet.mjs';
 export { default as FileText } from '@lucide/vue/dist/esm/icons/file-text.mjs';
 export { default as FileUp } from '@lucide/vue/dist/esm/icons/file-up.mjs';

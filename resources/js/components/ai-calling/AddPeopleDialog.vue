@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { router, useForm } from '@inertiajs/vue3';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import LeadPicker from '@/components/ai-calling/LeadPicker.vue';
 import type { LeadChoice } from '@/components/ai-calling/LeadPicker.vue';
 import { Button } from '@/components/ui/button';
@@ -10,7 +10,7 @@ import {
     DialogDescription,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { FileUp, Upload, UserPlus, Users } from '@lucide/vue';
+import { FileDown, FileUp, Upload, UserPlus, Users } from '@lucide/vue';
 
 const props = defineProps<{
     campaign: { id: number; name: string } | null;
@@ -23,10 +23,39 @@ const form = useForm({
     lists: [] as LeadChoice[],
 });
 
-const csvHeader = 'name,phone,company,job_title,country,timezone\n';
-const csv = ref(csvHeader);
+const csvColumns = [
+    'name',
+    'phone',
+    'company',
+    'job_title',
+    'country',
+    'timezone',
+];
+const sampleRows = [
+    ['Ada Okafor', '+2348031234567', 'Acme Ltd', 'Operations Manager', 'NG', 'Africa/Lagos'],
+    ['James Carter', '+447911123456', 'Brightline', 'Founder', 'GB', 'Europe/London'],
+];
+
+const csv = ref('');
 const fileName = ref('');
 const uploading = ref(false);
+
+// The people in the chosen file, read so the user can check them before importing.
+const previewRows = computed(() => {
+    const [header = '', ...lines] = csv.value
+        .split(/\r?\n/)
+        .filter((line) => line.trim() !== '');
+    const columns = header.split(',').map((c) => c.trim().toLowerCase());
+
+    return lines.map((line) => {
+        const values = line.split(',').map((v) => v.trim());
+
+        return {
+            name: values[columns.indexOf('name')] ?? '',
+            phone: values[columns.indexOf('phone')] ?? '',
+        };
+    });
+});
 
 // Every opening starts clean, so one campaign's choice never carries to another.
 watch(open, (isOpen) => {
@@ -34,10 +63,23 @@ watch(open, (isOpen) => {
         form.reset();
         form.clearErrors();
         tab.value = 'leads';
-        csv.value = csvHeader;
+        csv.value = '';
         fileName.value = '';
     }
 });
+
+function downloadTemplate() {
+    const text = [csvColumns, ...sampleRows]
+        .map((row) => row.join(','))
+        .join('\n') + '\n';
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = 'ai-calling-contacts-template.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+}
 
 function addLeads() {
     if (!props.campaign) {
@@ -122,17 +164,67 @@ const tabs = [
                     <LeadPicker v-if="open" v-model="form.lists" />
                 </div>
 
-                <div v-show="tab === 'file'" class="space-y-3">
-                    <p class="text-sm text-muted-foreground">
-                        Keep the first line as it is. Numbers need a country
-                        code.
-                    </p>
+                <div v-show="tab === 'file'" class="space-y-4">
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
+                    >
+                        <p class="text-sm text-muted-foreground">
+                            Fill in our template, then upload it. Phone numbers
+                            need a country code, like +234…
+                        </p>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            @click="downloadTemplate"
+                        >
+                            <FileDown class="size-4" /> Download template
+                        </Button>
+                    </div>
+
+                    <div class="overflow-x-auto rounded-lg border">
+                        <table class="w-full text-left text-xs">
+                            <thead class="bg-muted/50">
+                                <tr>
+                                    <th
+                                        v-for="c in csvColumns"
+                                        :key="c"
+                                        class="px-3 py-2 font-semibold whitespace-nowrap"
+                                    >
+                                        {{ c }}
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr
+                                    v-for="(row, i) in sampleRows"
+                                    :key="i"
+                                    class="border-t"
+                                >
+                                    <td
+                                        v-for="(value, j) in row"
+                                        :key="j"
+                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground"
+                                    >
+                                        {{ value }}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p
+                            class="border-t bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
+                        >
+                            Example rows. <strong>phone</strong> is required.
+                            Leave any other column blank if you don't have it.
+                        </p>
+                    </div>
+
                     <label
-                        class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition focus-within:border-primary hover:border-primary hover:bg-primary/5"
+                        class="flex cursor-pointer flex-col items-center gap-2 rounded-xl border-2 border-dashed p-5 text-center transition focus-within:border-primary hover:border-primary hover:bg-primary/5"
                     >
                         <FileUp class="size-6 text-primary" />
                         <span class="text-sm font-medium">{{
-                            fileName || 'Choose a CSV file'
+                            fileName || 'Choose your filled-in CSV file'
                         }}</span>
                         <input
                             type="file"
@@ -141,12 +233,41 @@ const tabs = [
                             @change="readFile"
                         />
                     </label>
-                    <textarea
-                        v-model="csv"
-                        rows="5"
-                        aria-label="Contacts as CSV"
-                        class="w-full rounded-lg border bg-background p-3 font-mono text-xs outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
-                    />
+
+                    <div
+                        v-if="previewRows.length"
+                        class="rounded-lg border p-3"
+                    >
+                        <p class="text-sm font-medium">
+                            {{ previewRows.length }}
+                            {{
+                                previewRows.length === 1 ? 'person' : 'people'
+                            }}
+                            in this file
+                        </p>
+                        <table class="mt-2 w-full text-left text-xs">
+                            <tbody>
+                                <tr
+                                    v-for="(row, i) in previewRows.slice(0, 3)"
+                                    :key="i"
+                                    class="border-t first:border-t-0"
+                                >
+                                    <td class="py-1.5 pr-3">
+                                        {{ row.name || '—' }}
+                                    </td>
+                                    <td class="py-1.5 font-mono">
+                                        {{ row.phone || '—' }}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p
+                            v-if="previewRows.length > 3"
+                            class="mt-1 text-xs text-muted-foreground"
+                        >
+                            and {{ previewRows.length - 3 }} more
+                        </p>
+                    </div>
                 </div>
             </div>
 
@@ -179,7 +300,7 @@ const tabs = [
                     <Button
                         v-else
                         type="button"
-                        :disabled="csv.trim() === csvHeader.trim() || uploading"
+                        :disabled="!previewRows.length || uploading"
                         @click="importCsv"
                     >
                         <Upload class="size-4" />
