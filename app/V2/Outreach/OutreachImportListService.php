@@ -255,7 +255,7 @@ class OutreachImportListService
                     ? ($parsed['email'] ?? null)
                     : null,
                 'phone' => OutreachChannelRegistry::isEnabled('whatsapp') && isset($parsed['phone'])
-                    ? $this->unipile->normalizePhone($parsed['phone'])
+                    ? $this->unipile->callablePhone($parsed['phone'])
                     : null,
                 'linkedin_id' => OutreachChannelRegistry::isEnabled('linkedin') && $linkedinId !== ''
                     ? $linkedinId

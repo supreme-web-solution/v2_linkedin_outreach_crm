@@ -105,6 +105,24 @@ class LeadEnrichmentPersister
         $this->persistOverlayFromSnLead($lead, $result, $userId);
     }
 
+    public function persistImportLead(\App\Models\V2OutreachImportLead $lead, LeadEnrichmentResult $result): void
+    {
+        $updates = [];
+
+        if (! empty($result->phone) && empty($lead->phone)) {
+            $updates['phone'] = $result->phone;
+        }
+
+        if ($result->phoneLookupAttempted && ! $result->isSoftTimeout()) {
+            $updates['phone_fetch_status'] = 'completed';
+            $updates['phone_fetch_attempted_at'] = now();
+        }
+
+        if ($updates !== []) {
+            $lead->update($updates);
+        }
+    }
+
     private function persistOverlayFromAudience(AudienceList $item, LeadEnrichmentResult $result, int $userId): void
     {
         $linkedinKey = $this->contactResolver->normalizeLinkedinKey(

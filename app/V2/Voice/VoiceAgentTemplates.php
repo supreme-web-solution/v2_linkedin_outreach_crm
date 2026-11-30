@@ -18,7 +18,7 @@ class VoiceAgentTemplates
                 'label' => 'AI Lead Qualifier',
                 'description' => 'Calls your leads, finds their needs, asks qualification questions and flags promising opportunities.',
                 'objective' => 'Speak with the lead, understand their situation, decide whether they are a good fit, and offer a conversation with a specialist when they are.',
-                'opening_line' => 'Hi {{contact_name}}, this is {{agent_name}}, an assistant calling on behalf of {{business_name}}. Is now a good time for a quick question?',
+                'opening_line' => 'Hi {{contact_name}}, this is {{agent_name}}, an AI assistant calling on behalf of {{business_name}}. Is now a good time for a quick question?',
                 'questions' => [
                     'What are you currently doing to solve this?',
                     'What is the biggest challenge you are facing right now?',
@@ -30,7 +30,7 @@ class VoiceAgentTemplates
                 'label' => 'AI Appointment Setter',
                 'description' => 'Contacts eligible prospects and books a meeting with your team.',
                 'objective' => 'Agree a suitable meeting time with the prospect and confirm their contact details.',
-                'opening_line' => 'Hi {{contact_name}}, this is {{agent_name}}, an assistant calling for {{business_name}}. I am following up to arrange a short meeting. Is this a good moment?',
+                'opening_line' => 'Hi {{contact_name}}, this is {{agent_name}}, an AI assistant calling for {{business_name}}. I am following up to arrange a short meeting. Is this a good moment?',
                 'questions' => [
                     'What days and times usually suit you?',
                     'What is the best email address to send the invite to?',
@@ -40,7 +40,7 @@ class VoiceAgentTemplates
                 'label' => 'AI Follow-Up Agent',
                 'description' => 'Calls people who asked for contact or showed interest and moves them to the next agreed step.',
                 'objective' => 'Follow up on the prospect\'s earlier interest and agree the next step.',
-                'opening_line' => 'Hi {{contact_name}}, this is {{agent_name}}, an assistant from {{business_name}}. You recently asked to hear from us, so I am calling to follow up. Do you have a minute?',
+                'opening_line' => 'Hi {{contact_name}}, this is {{agent_name}}, an AI assistant from {{business_name}}. You recently asked to hear from us, so I am calling to follow up. Do you have a minute?',
                 'questions' => [
                     'What were you hoping we could help with?',
                     'What would be the most useful next step for you?',
@@ -56,14 +56,24 @@ class VoiceAgentTemplates
     public static function withIntroduction(string $line, string $businessName): string
     {
         $line = trim($line);
-        $names = array_filter(['{{business_name}}', trim($businessName)]);
-        foreach ($names as $name) {
+        $named = false;
+        foreach (array_filter(['{{business_name}}', trim($businessName)]) as $name) {
             if (mb_stripos($line, $name) !== false) {
-                return $line;
+                $named = true;
             }
         }
+        // Every call says it is an AI assistant, so a custom opening line must say so too.
+        $saysAi = preg_match('/\bAI\b|artificial intelligence/i', $line) === 1;
 
-        return trim('This is {{agent_name}}, calling for {{business_name}}. '.$line);
+        if ($named && $saysAi) {
+            return $line;
+        }
+
+        $intro = $saysAi
+            ? 'This is {{agent_name}}, calling for {{business_name}}. '
+            : 'This is {{agent_name}}, an AI assistant calling for {{business_name}}. ';
+
+        return trim($intro.$line);
     }
 
     /** @return array<string, mixed> */
@@ -105,8 +115,8 @@ class VoiceAgentTemplates
         $sections[] = "WHO YOU ARE CALLING\nName: {{contact_name}}. Company: {{contact_company}}. Known background: {{contact_context}}";
 
         $rules = [
-            'At the start of the call give your name and the business you represent. If you describe yourself, say you are an assistant. Do not bring up AI.',
-            'Never say or imply that you are a human. If the person asks whether you are a real person, a robot or an AI, tell them truthfully that you are a virtual assistant, then carry on.',
+            'At the start of the call, before anything else, say that you are an AI assistant calling for the business you represent, and give your name. Say this on every call, even if the person does not ask.',
+            'Never say or imply that you are a human. If the person asks whether you are a real person, a human or a robot, say again that you are an AI assistant, then carry on.',
             'Explain briefly why you are calling.',
             'If the person says they are not interested, to stop calling, to remove them from the list, or anything similar, apologise once, confirm you will not call again, and end the call immediately with the end_call tool. Never try to persuade them.',
             'If you reached the wrong person or a wrong number, apologise and end the call.',

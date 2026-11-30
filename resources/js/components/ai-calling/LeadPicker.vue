@@ -44,6 +44,14 @@ const loading = ref(true);
 const loadingMore = ref(false);
 const error = ref('');
 const search = ref('');
+// Totals across all your lists, for the "how many can we call" summary.
+interface LeadSummary {
+    total: number;
+    ready: number;
+    no_code: number;
+    without_number: number;
+}
+const summary = ref<LeadSummary | null>(null);
 // Every list seen so far, so choices still count while a search hides them.
 const known = ref<Record<string, LeadList>>({});
 // Only the answer to the latest question is used.
@@ -59,9 +67,11 @@ async function load(next = 1) {
         search: search.value.trim(),
         page: String(next),
     });
-    const res = await jsonRequest<{ lists: LeadList[]; more: boolean }>(
-        `/ai-calling/lead-lists?${query}`,
-    );
+    const res = await jsonRequest<{
+        lists: LeadList[];
+        more: boolean;
+        summary?: LeadSummary;
+    }>(`/ai-calling/lead-lists?${query}`);
 
     if (round !== listRound) {
         return;
@@ -80,6 +90,9 @@ async function load(next = 1) {
         next === 1 ? res.data.lists : [...lists.value, ...res.data.lists];
     page.value = next;
     moreLists.value = res.data.more;
+    if (res.data.summary) {
+        summary.value = res.data.summary;
+    }
 
     for (const l of res.data.lists) {
         known.value[keyOf(l)] = l;
@@ -295,6 +308,49 @@ const field =
         </div>
 
         <template v-else>
+            <div
+                v-if="summary && summary.total > 0"
+                class="mb-3 space-y-2 rounded-xl border bg-muted/30 p-3"
+            >
+                <p class="text-sm font-semibold">
+                    {{ summary.ready.toLocaleString() }} of
+                    {{ summary.total.toLocaleString() }} people have a number
+                    you can call
+                </p>
+                <div class="h-2 overflow-hidden rounded-full bg-muted">
+                    <div
+                        class="h-full rounded-full bg-primary"
+                        :style="{
+                            width: `${Math.round((summary.ready / summary.total) * 100)}%`,
+                        }"
+                    />
+                </div>
+                <p class="text-xs text-muted-foreground">
+                    <template v-if="summary.without_number > 0"
+                        >{{ summary.without_number.toLocaleString() }} have no
+                        number yet.
+                    </template>
+                    <template v-if="summary.no_code > 0"
+                        >{{ summary.no_code.toLocaleString() }} numbers need a
+                        country code.
+                    </template>
+                </p>
+                <div class="flex flex-wrap gap-2">
+                    <Button as-child size="sm" variant="outline"
+                        ><Link href="/leads">Find more numbers</Link></Button
+                    >
+                    <Button
+                        v-if="summary.without_number > 0"
+                        as-child
+                        size="sm"
+                        variant="ghost"
+                        ><Link href="/outreach"
+                            >Message the rest first</Link
+                        ></Button
+                    >
+                </div>
+            </div>
+
             <p
                 v-if="noneReady"
                 class="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm"
@@ -303,7 +359,7 @@ const field =
                 <Link href="/leads" class="font-medium text-primary underline"
                     >Open a list</Link
                 >
-                and use Enrich to find phone numbers.
+                and choose Find phone numbers.
             </p>
             <div v-if="searchable" class="relative mb-2">
                 <Search

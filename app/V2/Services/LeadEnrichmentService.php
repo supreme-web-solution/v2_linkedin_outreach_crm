@@ -36,6 +36,7 @@ class LeadEnrichmentService
             companyDomain: $input->companyDomain,
             existingEmail: $input->existingEmail ?: $result->email,
             existingPhone: $input->existingPhone ?: $result->phone,
+            phoneOnly: $input->phoneOnly,
         );
 
         if ($this->fullEnrich->isConfigured() && $stillNeeds->needsExternalEnrichment()) {
@@ -56,8 +57,10 @@ class LeadEnrichmentService
             twitterHandle: $result->twitterHandle,
             telegramHandle: $result->telegramHandle,
             // Soft timeout is retryable — do not mark the lookup as a finished "not found".
-            emailLookupAttempted: $softTimeout ? false : ($result->emailLookupAttempted || $input->needsEmail()),
-            phoneLookupAttempted: $softTimeout ? $result->phoneLookupAttempted : ($result->phoneLookupAttempted || $input->needsPhone()),
+            // Only a lookup that really ran counts as searched. A skipped one (no credits, not set up,
+            // no LinkedIn profile to start from) stays open, so it can be tried again later.
+            emailLookupAttempted: $softTimeout ? false : $result->emailLookupAttempted,
+            phoneLookupAttempted: $result->phoneLookupAttempted,
             sources: $result->sources,
             timedOut: $softTimeout,
         );

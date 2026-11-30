@@ -187,14 +187,16 @@ class AiCallingHardeningTest extends TestCase
         $this->assertSame('https://x/rec.wav', $session->fresh()->recording_url);
     }
 
-    public function test_the_agent_introduces_itself_without_mentioning_ai_and_never_claims_to_be_human(): void
+    public function test_the_agent_says_it_is_an_ai_assistant_and_never_claims_to_be_human(): void
     {
         foreach (VoiceAgentTemplates::all() as $template) {
-            $this->assertDoesNotMatchRegularExpression('/\bAI\b/', $template['opening_line']);
-            $this->assertStringContainsString('an assistant', $template['opening_line']);
+            $this->assertStringContainsString('an AI assistant', $template['opening_line']);
         }
-        $named = 'Hi, it is Sam from ABC.';
-        $this->assertSame($named, VoiceAgentTemplates::withIntroduction($named, 'ABC'));
+        // A custom opening line that does not say AI gets the disclosure in front.
+        $this->assertSame(
+            'This is {{agent_name}}, an AI assistant calling for {{business_name}}. Hi, it is Sam from ABC.',
+            VoiceAgentTemplates::withIntroduction('Hi, it is Sam from ABC.', 'ABC'),
+        );
 
         Http::fake([
             'api.retellai.com/create-retell-llm' => Http::response(['llm_id' => 'llm_1']),
@@ -209,10 +211,10 @@ class AiCallingHardeningTest extends TestCase
 
         app(VoiceAgentService::class)->publish($agent);
 
-        $spoken = 'This is {{agent_name}}, calling for {{business_name}}. Hello, quick question for you.';
+        $spoken = 'This is {{agent_name}}, an AI assistant calling for {{business_name}}. Hello, quick question for you.';
         $this->assertSame($spoken, $agent->fresh()->opening_line);
         Http::assertSent(fn ($r) => str_ends_with($r->url(), '/create-retell-llm') && $r['begin_message'] === $spoken
-            && str_contains($r['general_prompt'], 'Do not bring up AI.')
+            && str_contains($r['general_prompt'], 'say that you are an AI assistant calling')
             && str_contains($r['general_prompt'], 'Never say or imply that you are a human.')
             && ! str_contains($r['general_prompt'], 'AI voice assistant'));
     }

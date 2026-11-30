@@ -492,7 +492,8 @@ class UnipileApiV2ContractsTest extends TestCase
         $this->assertSame('lead@example.com', $provider->extractProfileEmail([
             'emails' => [['email' => 'lead@example.com']],
         ]));
-        $this->assertSame('15551234567', $provider->extractProfilePhone([
+        // The "+" is kept, so the number can be called later (see CallablePhoneNumbersTest).
+        $this->assertSame('+15551234567', $provider->extractProfilePhone([
             'phone_numbers' => [['number' => '+1 (555) 123-4567']],
         ]));
     }

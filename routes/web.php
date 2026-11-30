@@ -127,6 +127,7 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
     Route::get('leads/{listId}/export', [LeadsWebController::class, 'export'])->where('listId', $listHashPattern)->name('leads.export');
     Route::post('leads/{listId}/enrich', [LeadsWebController::class, 'enrich'])->where('listId', $listHashPattern)->name('leads.enrich');
     Route::post('leads/{listId}/enrich-batch', [LeadsWebController::class, 'enrichBatch'])->where('listId', $listHashPattern)->name('leads.enrich-batch');
+    Route::post('leads/{listId}/find-phones', [LeadsWebController::class, 'findPhones'])->where('listId', $listHashPattern)->name('leads.find-phones');
     Route::post('leads/{listId}/fetch-email', [LeadsWebController::class, 'fetchEmail'])->where('listId', $listHashPattern)->name('leads.fetch-email');
     Route::post('leads/{listId}/fetch-email-batch', [LeadsWebController::class, 'fetchEmailBatch'])->where('listId', $listHashPattern)->name('leads.fetch-email-batch');
     Route::get('leads/{listId}/check-email/{audienceListId}', [LeadsWebController::class, 'checkEmail'])->where('listId', $listHashPattern)->whereNumber('audienceListId')->name('leads.check-email');

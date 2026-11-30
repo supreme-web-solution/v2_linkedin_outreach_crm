@@ -16,6 +16,8 @@ class V2OutreachImportLead extends Model
         'profile_url',
         'whatsapp_provider_id',
         'whatsapp_verify_status',
+        'phone_fetch_attempted_at',
+        'phone_fetch_status',
         'instagram_handle',
         'instagram_provider_id',
         'telegram_handle',

@@ -1559,7 +1559,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
     {
         $direct = trim((string) (Arr::get($profile, 'phone') ?? ''));
         if ($direct !== '') {
-            return $this->normalizePhone($direct);
+            return $this->callablePhone($direct);
         }
 
         // v2: phone_numbers on root; v1 used contact_info.phones.
@@ -1582,7 +1582,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                         ?? Arr::get($candidate, 'value')
                         ?? '';
                 }
-                $phone = $this->normalizePhone((string) $candidate);
+                $phone = $this->callablePhone((string) $candidate);
                 if ($phone !== '') {
                     return $phone;
                 }
@@ -1590,13 +1590,36 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         }
 
         foreach (['contact_info.phone', 'contactInfo.phone'] as $path) {
-            $single = $this->normalizePhone((string) (Arr::get($profile, $path) ?? ''));
+            $single = $this->callablePhone((string) (Arr::get($profile, $path) ?? ''));
             if ($single !== '') {
                 return $single;
             }
         }
 
         return null;
+    }
+
+    /**
+     * A number that can be dialled: "+" and the digits when the number has its country code,
+     * else just the digits (no country code, so we never guess one).
+     */
+    public function callablePhone(string $raw): string
+    {
+        $raw = trim($raw);
+        $digits = $this->normalizePhone($raw);
+        if ($digits === '') {
+            return '';
+        }
+
+        if (str_starts_with($raw, '+')) {
+            return '+'.$digits;
+        }
+
+        if (str_starts_with($raw, '00') && strlen($digits) > 10) {
+            return '+'.substr($digits, 2);
+        }
+
+        return $digits;
     }
 
     public function normalizePhone(string $raw): string

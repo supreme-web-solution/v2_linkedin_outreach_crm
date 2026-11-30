@@ -7,6 +7,7 @@ use App\Http\Controllers\V2\LeadController;
 use App\Jobs\FetchAudienceEmailBatchJob;
 use App\Jobs\FetchAudienceEmailJob;
 use App\Jobs\FetchSnEmailBatchJob;
+use App\Jobs\FindLeadPhonesJob;
 use App\Models\Audience;
 use App\Models\AudienceList;
 use App\Models\SnLead;
@@ -920,6 +921,110 @@ class LeadsWebController extends Controller
             'email' => null,
             'completed' => true,
         ]);
+    }
+
+    /**
+     * Look for phone numbers for the people on a list who do not have one yet. Works for every
+     * source, and does not skip anyone just because they already have an email.
+     */
+    public function findPhones(Request $request, string $listId): JsonResponse
+    {
+        $src = $request->query('src', 'aud');
+        /** @var User $user */
+        $user = Auth::user();
+        $batchSize = max(1, (int) config('services.email_scraping.batch_size', 25));
+
+        if (! in_array($src, ['aud', 'sn', 'csv'], true)) {
+            return response()->json(['status' => 'error', 'message' => 'Unknown list type.'], 400);
+        }
+
+        $ids = $this->phoneCandidateIds($user, $listId, $src, $batchSize);
+        if ($ids === []) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Nobody left on this list to look up. Everyone has a number, or was already searched.',
+            ], 400);
+        }
+
+        $capacity = app(EmailEnrichmentLimiter::class)->queueCapacity($user, count($ids));
+        if (! $capacity['allowed']) {
+            return response()->json([
+                'status' => 'error',
+                'message' => $capacity['message'],
+            ], $capacity['pending_jobs'] >= $batchSize ? 429 : 400);
+        }
+
+        $ids = array_slice($ids, 0, (int) $capacity['max_queue_now']);
+        $this->setPhoneLookupStatus($src, $ids, 'pending');
+
+        try {
+            FindLeadPhonesJob::dispatch($src, $ids, $user->id);
+        } catch (\Throwable $th) {
+            $this->setPhoneLookupStatus($src, $ids, null);
+            Log::error('Failed to dispatch phone lookup', ['src' => $src, 'error' => $th->getMessage()]);
+
+            return response()->json(['status' => 'error', 'message' => 'Could not start the phone search. Try again.'], 500);
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'queued' => count($ids),
+            'message' => 'Looking for phone numbers for '.count($ids).' '.(count($ids) === 1 ? 'person' : 'people').'. Numbers appear here as they are found.',
+        ]);
+    }
+
+    /**
+     * People on the list with no phone yet, who have not been searched, and who we can look up.
+     *
+     * @return list<int>
+     */
+    private function phoneCandidateIds(User $user, string $listId, string $src, int $limit): array
+    {
+        $idle = fn ($q) => $q->whereNull('phone_fetch_status')->orWhereNotIn('phone_fetch_status', ['pending', 'processing']);
+
+        if ($src === 'sn') {
+            $list = SnLeadList::query()->where('list_hash', $listId)->where('user_id', $user->id)->firstOrFail();
+            $query = SnLead::query()->where('sn_list_id', $list->list_hash)
+                ->where(fn ($q) => $q->whereNull('phone')->orWhere('phone', ''))
+                ->whereNull('phone_fetch_attempted_at')
+                ->where($idle)
+                ->where(fn ($q) => $q->where('lid', '!=', '')->orWhere('sn_lid', '!=', ''));
+        } elseif ($src === 'csv') {
+            $list = V2OutreachImportList::query()->where('list_hash', $listId)->where('user_id', $user->id)->firstOrFail();
+            $query = V2OutreachImportLead::query()->where('import_list_id', $list->id)
+                ->where(fn ($q) => $q->whereNull('phone')->orWhere('phone', ''))
+                ->whereNull('phone_fetch_attempted_at')
+                ->where($idle)
+                ->where('linkedin_id', '!=', '');
+        } else {
+            $audience = Audience::where('user_id', $user->id)->where('audience_id', $listId)->firstOrFail();
+            $query = AudienceList::query()->where('audience_id', $audience->audience_id)
+                ->where(fn ($q) => $q->whereNull('con_phone')->orWhere('con_phone', ''))
+                ->whereNull('phone_fetch_attempted_at')
+                ->where($idle)
+                ->where(fn ($q) => $q->where('con_public_identifier', '!=', '')->orWhere('con_id', '!=', '')->orWhere('con_profile_url', '!=', ''));
+        }
+
+        return $query->orderBy('id')->limit($limit)->pluck('id')->map(fn ($id) => (int) $id)->all();
+    }
+
+    /** @param  list<int>  $ids */
+    private function setPhoneLookupStatus(string $src, array $ids, ?string $status): void
+    {
+        if ($ids === []) {
+            return;
+        }
+
+        $values = ['phone_fetch_status' => $status];
+        if ($status === null) {
+            $values['phone_fetch_attempted_at'] = null;
+        }
+
+        match ($src) {
+            'sn' => SnLead::query()->whereIn('id', $ids)->update($values),
+            'csv' => V2OutreachImportLead::query()->whereIn('id', $ids)->update($values),
+            default => AudienceList::query()->whereIn('id', $ids)->update($values),
+        };
     }
 
     public function fetchEmailBatch(Request $request, string $listId): JsonResponse

@@ -88,6 +88,11 @@ class VoiceComplianceGate
         }
 
         // --- temporary deferrals ---
+        // Local hours only: a person whose time zone is not known waits, rather than being called by a guess.
+        if ($this->timezoneFor($contact) === null) {
+            return ['type' => 'defer', 'reason' => 'timezone_unknown'];
+        }
+
         if (! $this->withinCallingWindow($campaign, $contact, $now)) {
             return ['type' => 'defer', 'reason' => 'outside_calling_hours'];
         }
@@ -107,9 +112,18 @@ class VoiceComplianceGate
         return null;
     }
 
+    /** The person's own zone: as saved, else from their country code. Null when neither says. */
+    public function timezoneFor(VoiceContact $contact): ?string
+    {
+        return $this->validTimezone($contact->timezone) ?? VoiceTimezone::fromPhone((string) $contact->phone_e164);
+    }
+
     public function withinCallingWindow(VoiceCampaign $campaign, VoiceContact $contact, CarbonInterface $now): bool
     {
-        $tz = $this->validTimezone($contact->timezone) ?? $this->validTimezone($campaign->timezone) ?? 'UTC';
+        $tz = $this->timezoneFor($contact);
+        if ($tz === null) {
+            return false;
+        }
         $local = Carbon::instance($now)->setTimezone($tz);
 
         $days = $campaign->calling_days ?: config('ai_calling.defaults.calling_days');

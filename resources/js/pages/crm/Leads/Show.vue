@@ -320,6 +320,39 @@ async function enrichLead(lead: Lead) {
 
 const canBulkEnrich = computed(() => (props.contactStats?.fetchable ?? 0) > 0 && canStartEnrich());
 
+// Keep refreshing for a while after a phone search, since numbers arrive one by one.
+const phoneSearchUntil = ref(0);
+const findingPhones = ref(false);
+
+async function findPhones() {
+    if (findingPhones.value) {
+        return;
+    }
+
+    findingPhones.value = true;
+
+    try {
+        const res = await fetch(`/leads/${props.listId}/find-phones?src=${props.src}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': xsrf(), Accept: 'application/json' },
+            body: JSON.stringify({}),
+        });
+        const data = await res.json();
+
+        if (res.ok) {
+            setFlash(data.message);
+            phoneSearchUntil.value = Date.now() + 3 * 60 * 1000;
+            scheduleLeadsReload();
+        } else {
+            setFlash(data.message || 'Could not look for phone numbers.', true);
+        }
+    } catch {
+        setFlash('Network error.', true);
+    } finally {
+        findingPhones.value = false;
+    }
+}
+
 async function enrichNextBatch() {
     if (!canBulkEnrich.value || busy.value) {
         return;
@@ -389,7 +422,7 @@ async function exportCsv() {
 let poll: ReturnType<typeof setInterval> | null = null;
 onMounted(() => {
     poll = setInterval(() => {
-        if (hasPending.value) {
+        if (hasPending.value || Date.now() < phoneSearchUntil.value) {
             scheduleLeadsReload();
         }
     }, 5000);
@@ -439,6 +472,9 @@ function distanceLabel(d: string | null): string {
                 </AppToolbarButton>
                 <AppToolbarButton variant="dangerGradient" @click="deleteList">
                     <Trash2 class="h-4 w-4" /> Delete list
+                </AppToolbarButton>
+                <AppToolbarButton variant="info" :disabled="findingPhones" @click="findPhones">
+                    <Phone class="h-4 w-4" /> Find phone numbers
                 </AppToolbarButton>
                 <AppToolbarButton variant="info" @click="router.reload({ only: ['leads', 'counts', 'contactStats', 'dailyLimit', 'pendingCount'] })">
                     <RefreshCw class="h-4 w-4" /> Refresh

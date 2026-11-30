@@ -66,7 +66,7 @@ class LeadEnrichmentServiceTest extends TestCase
         $this->assertTrue($result->phoneLookupAttempted);
     }
 
-    public function test_marks_phone_not_found_when_enrich_finishes_without_phone(): void
+    public function test_phone_is_not_marked_searched_when_no_lookup_ran(): void
     {
         config(['services.fullenrich.api_key' => null]);
 
@@ -87,8 +87,9 @@ class LeadEnrichmentServiceTest extends TestCase
             linkedinUrl: 'https://www.linkedin.com/in/janedoe',
         ));
 
-        $this->assertTrue($result->emailLookupAttempted);
-        $this->assertTrue($result->phoneLookupAttempted);
+        // Nothing ran (no FullEnrich key), so this must not count as "searched, nothing found".
+        $this->assertFalse($result->emailLookupAttempted);
+        $this->assertFalse($result->phoneLookupAttempted);
         $this->assertNull($result->phone);
     }
 

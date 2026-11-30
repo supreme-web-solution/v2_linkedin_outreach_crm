@@ -13,6 +13,8 @@ class LeadEnrichmentInput
         public readonly ?string $companyDomain = null,
         public readonly ?string $existingEmail = null,
         public readonly ?string $existingPhone = null,
+        // Look for a phone only: an email lookup is not run (and not paid for).
+        public readonly bool $phoneOnly = false,
     ) {}
 
     public function linkedinUrlOrBuild(): ?string
@@ -33,9 +35,25 @@ class LeadEnrichmentInput
         return 'https://www.linkedin.com/in/'.$id;
     }
 
+    /** The same person, with only the phone to look for. */
+    public function withPhoneOnly(): self
+    {
+        return new self(
+            firstName: $this->firstName,
+            lastName: $this->lastName,
+            linkedinUrl: $this->linkedinUrl,
+            linkedinIdentifier: $this->linkedinIdentifier,
+            companyName: $this->companyName,
+            companyDomain: $this->companyDomain,
+            existingEmail: $this->existingEmail,
+            existingPhone: $this->existingPhone,
+            phoneOnly: true,
+        );
+    }
+
     public function needsEmail(): bool
     {
-        return ($this->existingEmail ?? '') === '';
+        return ! $this->phoneOnly && ($this->existingEmail ?? '') === '';
     }
 
     public function needsPhone(): bool

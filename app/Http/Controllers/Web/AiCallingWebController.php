@@ -384,7 +384,14 @@ class AiCallingWebController extends Controller
     {
         $d = $request->validate(['search' => ['nullable', 'string', 'max:100'], 'page' => ['nullable', 'integer', 'min:1']]);
 
-        return response()->json($leads->lists($this->user()->id, (string) ($d['search'] ?? ''), (int) ($d['page'] ?? 1)));
+        $page = (int) ($d['page'] ?? 1);
+        $body = $leads->lists($this->user()->id, (string) ($d['search'] ?? ''), $page);
+        // The totals are for the whole account, so they come once, with the first page.
+        if ($page === 1) {
+            $body['summary'] = $leads->summary($this->user()->id);
+        }
+
+        return response()->json($body);
     }
 
     public function leadListPeople(Request $request, VoiceLeadSource $leads): JsonResponse

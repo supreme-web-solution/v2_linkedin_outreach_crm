@@ -156,6 +156,35 @@ class VoiceLeadSource
         return ['rows' => array_values($rows), 'no_code' => count($noCode)];
     }
 
+    /**
+     * Totals across all of the user's lists: how many people can be called now, how many
+     * have a number without a country code, and how many have no number yet.
+     *
+     * @return array{total: int, ready: int, no_code: int, without_number: int}
+     */
+    public function summary(int $userId): array
+    {
+        $lists = $this->ownLists($userId);
+        $overlay = $this->overlayPhones($userId);
+
+        $total = (int) collect($lists)->sum(fn (array $l) => (int) ($l['total_leads'] ?? 0));
+        $ready = 0;
+        $noCode = 0;
+
+        foreach (collect($lists)->groupBy('src') as $src => $group) {
+            foreach ($this->people($group->all(), (string) $src, $overlay) as $person) {
+                $person['phone'] ? $ready++ : $noCode++;
+            }
+        }
+
+        return [
+            'total' => $total,
+            'ready' => $ready,
+            'no_code' => $noCode,
+            'without_number' => max(0, $total - $ready - $noCode),
+        ];
+    }
+
     /** @return list<array<string, mixed>> */
     private function ownLists(int $userId): array
     {
