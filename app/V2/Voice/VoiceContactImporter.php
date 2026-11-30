@@ -66,7 +66,8 @@ class VoiceContactImporter
         $raw = str_replace('(0)', '', trim($raw));
         $digits = preg_replace('/\D+/', '', $raw) ?? '';
         if (! str_starts_with($raw, '+') && ! str_starts_with($raw, '00')) {
-            return null; // require an explicit country code; we never guess
+            // A spreadsheet can drop the "+" from a number that already has its country code.
+            return VoiceCountryCodes::withCountryCode($digits);
         }
         if (str_starts_with($raw, '00')) {
             $digits = substr($digits, 2);

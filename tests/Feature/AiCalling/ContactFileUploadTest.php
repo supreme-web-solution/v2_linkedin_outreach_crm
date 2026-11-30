@@ -49,9 +49,9 @@ class ContactFileUploadTest extends TestCase
         $sheet = new Spreadsheet;
         $ws = $sheet->getActiveSheet();
         $ws->fromArray([['name', 'phone', 'company'], ['Sarah Mitchell', '', 'Brightline'], ['Daniel Tremblay', '', 'Northwind']]);
-        // Phone numbers stay text, so the "+" is kept (Excel turns a typed +44... into a plain number).
-        $ws->setCellValueExplicit('B2', '+447911123456', DataType::TYPE_STRING);
-        $ws->setCellValueExplicit('B3', '+14165550132', DataType::TYPE_STRING);
+        // No "+" in the file, as in the template: the app adds it.
+        $ws->setCellValueExplicit('B2', '447911123456', DataType::TYPE_STRING);
+        $ws->setCellValueExplicit('B3', '14165550132', DataType::TYPE_STRING);
 
         $path = sys_get_temp_dir().'/contacts-'.uniqid().'.xlsx';
         (new Xlsx($sheet))->save($path);
@@ -64,6 +64,15 @@ class ContactFileUploadTest extends TestCase
         $this->assertSame(2, VoiceContact::query()->where('organization_id', $this->campaign->organization_id)->count());
         $this->assertDatabaseHas('voice_contacts', ['phone_e164' => '+447911123456', 'name' => 'Sarah Mitchell']);
         @unlink($path);
+    }
+
+    public function test_a_local_number_without_a_country_code_is_still_rejected(): void
+    {
+        $this->actingAs($this->user)
+            ->post("/ai-calling/campaigns/{$this->campaign->id}/contacts", [
+                'csv' => "name,phone\nSarah,07911123456\n",
+            ])
+            ->assertSessionHas('success', '0 added, 0 updated, 1 invalid.');
     }
 
     public function test_pasted_csv_still_works(): void

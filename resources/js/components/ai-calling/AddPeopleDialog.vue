@@ -32,8 +32,8 @@ const csvColumns = [
     'timezone',
 ];
 const sampleRows = [
-    ['Sarah Mitchell', '+447911123456', 'Brightline', 'Founder', 'GB', 'Europe/London'],
-    ['Daniel Tremblay', '+14165550132', 'Northwind', 'Sales Director', 'CA', 'America/Toronto'],
+    ['Sarah Mitchell', '447911123456', 'Brightline', 'Founder', 'GB', 'Europe/London'],
+    ['Daniel Tremblay', '14165550132', 'Northwind', 'Sales Director', 'CA', 'America/Toronto'],
 ];
 
 const csv = ref('');
@@ -179,8 +179,8 @@ const tabs = [
                     >
                         <p class="text-sm text-muted-foreground">
                             Fill in our template, then upload it as CSV, Excel
-                            or OpenDocument. Phone numbers need a country code,
-                            like +44… or +1…
+                            or OpenDocument. Start each phone number with its
+                            country code, like 44 for the UK or 1 for Canada.
                         </p>
                         <Button
                             type="button"
