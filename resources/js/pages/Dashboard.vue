@@ -11,14 +11,17 @@ import {
     Phone,
     Rocket,
     Sparkles,
-    Target,
-    TrendingUp,
     Upload,
     Users2,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import AlexOnboardingModal from '@/components/crm/AlexOnboardingModal.vue';
 import AlexAvatar from '@/components/crm/AlexAvatar.vue';
+import AcquisitionEngineCard, {
+    type AcquisitionExperiment,
+    type AcquisitionFunnel,
+} from '@/components/dashboard/AcquisitionEngineCard.vue';
+import AiCallingCard, { type AiCallingSummary } from '@/components/dashboard/AiCallingCard.vue';
 import { Button } from '@/components/ui/button';
 import type { User } from '@/types';
 
@@ -29,17 +32,7 @@ defineOptions({
 });
 
 const props = defineProps<{
-    aiCalling?: {
-        calls: number;
-        answered: number;
-        qualified: number;
-        appointments: number;
-        opt_outs: number;
-        credits: number;
-        low_credits: boolean;
-        unlimited: boolean;
-        in_progress: number;
-    } | null;
+    aiCalling?: AiCallingSummary | null;
     stats: {
         leads: number;
         linkedin_leads: number;
@@ -52,36 +45,8 @@ const props = defineProps<{
         messages_sent: number;
         unread_conversations: number;
     };
-    acquisitionFunnel: {
-        headline: string;
-        period: string;
-        stages: Array<{
-            key: string;
-            label: string;
-            count: number;
-            rate_from_previous: number | null;
-            href: string | null;
-        }>;
-        summary: {
-            targeted: number;
-            contacted: number;
-            responses: number;
-            conversations: number;
-            qualified: number;
-            demos: number;
-            customers: number;
-            response_rate: number;
-            qualified_per_100_targeted: number;
-        };
-    };
-    acquisitionExperiment: {
-        active: boolean;
-        niche: string;
-        target_prospects: number;
-        progress_pct: number;
-        message_angle?: string | null;
-        started_at?: string;
-    } | null;
+    acquisitionFunnel: AcquisitionFunnel;
+    acquisitionExperiment: AcquisitionExperiment;
     recentActivity: Array<{ module: string; identifier: string; stat: number; created_at: string }>;
     organization: { id: number; name: string } | null;
     hasOrg: boolean;
@@ -128,46 +93,6 @@ const campaignCardHref = computed(() => {
     // Both (or neither): prefer multi-channel hub; LinkedIn campaigns stay in the sidebar.
     return outreach >= linkedin ? '/outreach' : '/campaigns';
 });
-
-const funnelHasActivity = computed(() =>
-    props.acquisitionFunnel.stages.some((s) => s.count > 0),
-);
-
-const funnelHighlight = computed(() => {
-    const s = props.acquisitionFunnel.summary;
-    if (s.customers > 0) return `${s.customers} customer${s.customers === 1 ? '' : 's'} won`;
-    if (s.demos > 0) return `${s.demos} demo${s.demos === 1 ? '' : 's'} booked`;
-    if (s.responses > 0) return `${s.response_rate}% response rate`;
-    if (s.contacted > 0) return `${s.contacted} contacted`;
-    return 'Launch outreach to fill your funnel';
-});
-
-const funnelShortLabels: Record<string, string> = {
-    targeted: 'Targeted',
-    contacted: 'Contacted',
-    responses: 'Replies',
-    conversations: 'Convo',
-    qualified: 'Qualified',
-    demos: 'Demos',
-    customers: 'Won',
-};
-
-function funnelShortLabel(key: string, fallback: string): string {
-    return funnelShortLabels[key] ?? fallback.split(' ')[0] ?? fallback;
-}
-
-function funnelStageTone(count: number, index: number): string {
-    if (count <= 0) {
-        return 'border-border/50 bg-muted/30 text-muted-foreground';
-    }
-    if (index === 0) {
-        return 'border-emerald-500/30 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/40 dark:text-emerald-100';
-    }
-    if (index <= 2) {
-        return 'border-teal-500/30 bg-teal-50 text-teal-950 dark:bg-teal-950/40 dark:text-teal-100';
-    }
-    return 'border-violet-500/30 bg-violet-50 text-violet-950 dark:bg-violet-950/40 dark:text-violet-100';
-}
 
 const statCards = [
     {
@@ -311,120 +236,14 @@ async function letAiExecute(): Promise<void> {
             </div>
         </div>
 
-        <!-- Acquisition funnel (compact pipeline) -->
-        <div class="rounded-2xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex min-w-0 items-center gap-2.5">
-                    <div class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-emerald-400 to-teal-600 text-white shadow-sm">
-                        <TrendingUp class="size-3.5" />
-                    </div>
-                    <div class="min-w-0">
-                        <h2 class="text-sm font-semibold text-foreground">
-                            {{ acquisitionFunnel.headline }}
-                        </h2>
-                        <p class="truncate text-xs text-muted-foreground">
-                            {{ funnelHighlight }}
-                            <span v-if="acquisitionFunnel.summary.targeted > 0">
-                                · {{ acquisitionFunnel.summary.qualified_per_100_targeted }}/100 qualified
-                            </span>
-                        </p>
-                    </div>
-                </div>
-                <Link
-                    href="/ai-employee"
-                    class="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-50 px-3 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-200"
-                >
-                    <Target class="size-3" />
-                    Grow pipeline
-                </Link>
-            </div>
-
-            <div
-                v-if="acquisitionExperiment?.active"
-                class="mt-3 rounded-lg border border-amber-200/80 bg-amber-50/80 px-3 py-2 text-xs text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100"
-            >
-                <span class="font-semibold">Experiment:</span>
-                {{ acquisitionExperiment.niche }}
-                · {{ acquisitionExperiment.progress_pct }}% of {{ acquisitionExperiment.target_prospects.toLocaleString() }} target
-            </div>
-
-            <div v-if="!funnelHasActivity" class="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border/70 bg-muted/20 px-3 py-3">
-                <p class="text-xs text-muted-foreground">
-                    <template v-if="canDiscover === false">
-                        Connect a search platform (LinkedIn, Instagram, …) in Integrations before finding people, then Launch your first experiment.
-                    </template>
-                    <template v-else>
-                        Target → contact → reply → qualify → demo → win. Your first experiment is in Command Center — Launch when ready.
-                    </template>
-                </p>
-                <Link :href="canDiscover === false ? '/integrations' : '/ai-employee'">
-                    <Button size="sm" variant="outline" class="h-8 rounded-full px-3 text-xs">
-                        {{ canDiscover === false ? 'Connect a platform' : 'Open Command Center' }}
-                        <ArrowRight class="ml-1 size-3" />
-                    </Button>
-                </Link>
-            </div>
-
-            <div v-else class="mt-3 overflow-x-auto pb-1">
-                <div class="flex min-w-max items-stretch gap-0.5 sm:min-w-0 sm:gap-1">
-                    <template v-for="(stage, index) in acquisitionFunnel.stages" :key="stage.key">
-                        <div class="flex items-stretch">
-                            <Link
-                                v-if="stage.href"
-                                :href="stage.href"
-                                :title="stage.label"
-                                class="group flex w-[4.25rem] flex-col items-center rounded-lg border px-1.5 py-2 transition hover:-translate-y-0.5 hover:shadow-sm sm:w-auto sm:min-w-[4.5rem] sm:px-2"
-                                :class="funnelStageTone(stage.count, index)"
-                            >
-                                <span class="text-base font-bold tabular-nums leading-none sm:text-lg">
-                                    {{ stage.count.toLocaleString() }}
-                                </span>
-                                <span class="mt-1 text-center text-[9px] font-medium leading-tight sm:text-[10px]">
-                                    {{ funnelShortLabel(stage.key, stage.label) }}
-                                </span>
-                            </Link>
-                            <div
-                                v-if="index < acquisitionFunnel.stages.length - 1"
-                                class="flex w-4 shrink-0 flex-col items-center justify-center sm:w-5"
-                            >
-                                <div class="h-px w-full bg-border/80" />
-                                <span
-                                    v-if="acquisitionFunnel.stages[index + 1]?.rate_from_previous !== null"
-                                    class="mt-0.5 text-[8px] font-medium tabular-nums text-muted-foreground sm:text-[9px]"
-                                >
-                                    {{ acquisitionFunnel.stages[index + 1]?.rate_from_previous }}%
-                                </span>
-                            </div>
-                        </div>
-                    </template>
-                </div>
-            </div>
+        <div class="grid gap-4 sm:gap-6" :class="aiCalling ? 'xl:grid-cols-2' : ''">
+            <AcquisitionEngineCard
+                :funnel="acquisitionFunnel"
+                :experiment="acquisitionExperiment"
+                :can-discover="canDiscover"
+            />
+            <AiCallingCard v-if="aiCalling" :summary="aiCalling" />
         </div>
-
-        <Link
-            v-if="aiCalling"
-            href="/ai-calling"
-            class="group block rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition hover:shadow-lg sm:p-5"
-        >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                    <Phone class="size-5 text-primary" />
-                    <h2 class="text-base font-semibold text-foreground">AI Calling</h2>
-                    <span class="text-xs text-muted-foreground">last 7 days</span>
-                    <span v-if="aiCalling.in_progress > 0" class="rounded-full bg-green-100 px-2 py-0.5 text-xs text-green-700">{{ aiCalling.in_progress }} on a call now</span>
-                </div>
-                <div class="flex items-center gap-3 text-xs">
-                    <span :class="aiCalling.low_credits ? 'font-medium text-red-600' : 'text-muted-foreground'">{{ aiCalling.unlimited ? 'Unlimited' : aiCalling.credits.toLocaleString() + ' credits' }}</span>
-                </div>
-            </div>
-            <div class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                <div><p class="text-2xl font-bold">{{ aiCalling.calls }}</p><p class="text-xs text-muted-foreground">Calls</p></div>
-                <div><p class="text-2xl font-bold">{{ aiCalling.answered }}</p><p class="text-xs text-muted-foreground">Answered</p></div>
-                <div><p class="text-2xl font-bold">{{ aiCalling.qualified }}</p><p class="text-xs text-muted-foreground">Qualified</p></div>
-                <div><p class="text-2xl font-bold">{{ aiCalling.appointments }}</p><p class="text-xs text-muted-foreground">Appointments</p></div>
-                <div><p class="text-2xl font-bold">{{ aiCalling.opt_outs }}</p><p class="text-xs text-muted-foreground">Opt-outs</p></div>
-            </div>
-        </Link>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
             <Link

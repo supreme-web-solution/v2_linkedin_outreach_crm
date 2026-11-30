@@ -56,6 +56,7 @@ export { default as FileText } from '@lucide/vue/dist/esm/icons/file-text.mjs';
 export { default as FileUp } from '@lucide/vue/dist/esm/icons/file-up.mjs';
 export { default as Flag } from '@lucide/vue/dist/esm/icons/flag.mjs';
 export { default as Flame } from '@lucide/vue/dist/esm/icons/flame.mjs';
+export { default as FlaskConical } from '@lucide/vue/dist/esm/icons/flask-conical.mjs';
 export { default as Folder } from '@lucide/vue/dist/esm/icons/folder.mjs';
 export { default as Gauge } from '@lucide/vue/dist/esm/icons/gauge.mjs';
 export { default as Gift } from '@lucide/vue/dist/esm/icons/gift.mjs';

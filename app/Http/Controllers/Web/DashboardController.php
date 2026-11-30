@@ -85,9 +85,13 @@ class DashboardController extends Controller
         $canDiscover = $orgId > 0
             && app(\App\V2\Ai\Services\PlatformAllocationService::class)->searchableChannels($user) !== [];
 
+        $voice = app(\App\V2\Voice\VoiceTracking::class);
+
         return Inertia::render('Dashboard', [
             'stats' => $stats->forUser($user),
-            'aiCalling' => $orgId > 0 ? app(\App\V2\Voice\VoiceTracking::class)->dashboardSummary($orgId) : null,
+            'aiCalling' => $orgId > 0
+                ? $voice->dashboardSummary($orgId) + ['daily' => $voice->dailyActivity($orgId)]
+                : null,
             'acquisitionFunnel' => $funnel->forUser($user),
             'acquisitionExperiment' => $orgId > 0 ? $experiment->activeExperiment($user, $orgId) : null,
             'recentActivity' => $recentActivity,
