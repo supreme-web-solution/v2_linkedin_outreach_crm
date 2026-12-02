@@ -8,7 +8,9 @@ use App\Models\V2IntegrationAccount;
 use App\V2\Enrichment\LeadEnrichmentInput;
 use App\V2\Enrichment\LeadEnrichmentResult;
 use App\V2\Integrations\ProviderManager;
+use App\V2\Integrations\Unipile\UnipileException;
 use App\V2\Integrations\Unipile\UnipileProvider;
+use Illuminate\Support\Facades\Log;
 
 class LeadEnrichmentService
 {
@@ -85,12 +87,30 @@ class LeadEnrichmentService
         /** @var UnipileProvider $provider */
         $provider = app(ProviderManager::class)->get('unipile', UnipileProvider::class);
 
-        $profile = preg_match('/^(ACo|ADo|ACw|AE)/i', $identifier)
-            ? $provider->getProfileByIdentifier($identifier, ['account_id' => $accountId, 'linkedin_sections' => '*'])
-            : $provider->getProfileByIdentifier(
-                preg_match('/linkedin\.com\/in\/([^\/\?]+)/i', $identifier, $m) ? $m[1] : $identifier,
-                ['account_id' => $accountId, 'linkedin_sections' => '*'],
-            );
+        try {
+            $profile = preg_match('/^(ACo|ADo|ACw|AE)/i', $identifier)
+                ? $provider->getProfileByIdentifier($identifier, ['account_id' => $accountId, 'linkedin_sections' => '*'])
+                : $provider->getProfileByIdentifier(
+                    preg_match('/linkedin\.com\/in\/([^\/\?]+)/i', $identifier, $m) ? $m[1] : $identifier,
+                    ['account_id' => $accountId, 'linkedin_sections' => '*'],
+                );
+        } catch (UnipileException $e) {
+            // The lookup did not run, so nothing was searched. Leave the person open for a retry
+            // and let the external lookup try, instead of recording "not found".
+            if ($e->isDisconnectedAccount()) {
+                $this->flagLinkedInForReconnect($user, $e);
+            }
+
+            Log::warning('[Enrichment] LinkedIn profile lookup failed', [
+                'user_id' => $user->id,
+                'identifier' => $identifier,
+                'type' => $e->type(),
+                'status' => $e->statusCode,
+                'error' => $e->getMessage(),
+            ]);
+
+            return new LeadEnrichmentResult;
+        }
 
         $social = $this->socialExtractor->extract($profile);
 
@@ -104,6 +124,32 @@ class LeadEnrichmentService
             phoneLookupAttempted: $input->needsPhone(),
             sources: ['unipile'],
         );
+    }
+
+    /** LinkedIn signed the account out: show it as disconnected so the person is asked to reconnect. */
+    private function flagLinkedInForReconnect(User $user, UnipileException $e): void
+    {
+        $account = V2IntegrationAccount::query()
+            ->where('user_id', $user->id)
+            ->where('provider', 'linkedin')
+            ->where('status', 'active')
+            ->latest('id')
+            ->first();
+
+        if (! $account) {
+            return;
+        }
+
+        $meta = is_array($account->meta) ? $account->meta : [];
+        $account->update([
+            'status' => 'disconnected',
+            'meta' => array_merge($meta, [
+                'live_status' => 'disconnected',
+                'disconnect_reason' => 'LinkedIn signed this account out. Reconnect it to keep enriching.',
+                'disconnected_at' => now()->toIso8601String(),
+                'disconnect_error' => $e->type(),
+            ]),
+        ]);
     }
 
     public function inputFromAudienceList(\App\Models\AudienceList $item): LeadEnrichmentInput
