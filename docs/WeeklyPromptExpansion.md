@@ -1,6 +1,6 @@
 # Weekly Prompt Expansion
 
-Generated: 2026-12-02 16:03:35
+Generated: 2026-12-02 16:21:49
 Window: last 7 day(s)
 Source: `ai_action_logs` where `tool = prompt_observer` and status indicates unknown/ambiguous/fallback.
 
@@ -8,8 +8,8 @@ Source: `ai_action_logs` where `tool = prompt_observer` and status indicates unk
 
 | # | Prompt | Count | Last seen | Statuses |
 |---:|---|---:|---|---|
-| 1 | do it | 1 | 2026-12-02T16:03:35+00:00 | fallback_clarifier |
-| 2 | can you do this magic flow? | 1 | 2026-12-02T16:03:35+00:00 | unknown_pre_llm |
+| 1 | do it | 1 | 2026-12-02T16:21:49+00:00 | fallback_clarifier |
+| 2 | can you do this magic flow? | 1 | 2026-12-02T16:21:49+00:00 | unknown_pre_llm |
 
 ## Suggested weekly actions
 
