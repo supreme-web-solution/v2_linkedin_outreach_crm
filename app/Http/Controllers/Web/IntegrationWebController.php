@@ -141,7 +141,7 @@ class IntegrationWebController extends Controller
         }
 
         try {
-            $result = $this->linkedin->createHostedAuthLink($user, $request);
+            $result = $this->linkedin->createHostedAuthLink($user, $request, newAccount: $request->boolean('new_account'));
             $url = $result['url'] ?? $result['link'] ?? null;
 
             if (! $url) {
@@ -251,6 +251,7 @@ class IntegrationWebController extends Controller
                 $request,
                 '/integrations?connected=1&channel='.$channel,
                 '/integrations?error=1&channel='.$channel,
+                $request->boolean('new_account'),
             );
             $url = $result['url'] ?? $result['link'] ?? null;
 

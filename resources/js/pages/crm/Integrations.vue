@@ -182,8 +182,14 @@ function disconnectUnipile(id: number) {
     router.delete(`/integrations/unipile/${id}`, { preserveScroll: true });
 }
 
-function connectChannel(channel: string) {
-    router.post(`/integrations/channels/${channel}/connect`, {}, { preserveScroll: true });
+function connectChannel(channel: string, newAccount = false) {
+    router.post(`/integrations/channels/${channel}/connect`, newAccount ? { new_account: true } : {}, { preserveScroll: true });
+}
+
+/** Signing in again only accepts the account already linked, so switching needs its own button. */
+function handleUseDifferentAccount(ch: ChannelRow) {
+    if (!confirm(`Use a different ${ch.label} account? Your current ${ch.label} connection is replaced once you sign in with the new one.`)) return;
+    connectChannel(ch.channel, true);
 }
 
 function disconnectChannel(channel: string, label: string) {
@@ -344,14 +350,15 @@ function removeEsp(id: number, provider: string) {
                                     </div>
                                 </div>
                                 <div class="flex shrink-0 items-center gap-2">
-                                    <Button
-                                        v-if="!ch.connected"
-                                        type="button"
-                                        size="sm"
-                                        @click="handleChannelConnect(ch)"
-                                    >
-                                        {{ ch.status === 'disconnected' ? 'Reconnect' : 'Connect' }}
-                                    </Button>
+                                    <template v-if="!ch.connected">
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            @click="handleChannelConnect(ch)"
+                                        >
+                                            {{ ch.status === 'disconnected' ? 'Reconnect' : 'Connect' }}
+                                        </Button>
+                                    </template>
                                     <template v-else>
                                         <Button
                                             type="button"
@@ -371,6 +378,15 @@ function removeEsp(id: number, provider: string) {
                                     </template>
                                 </div>
                             </div>
+                            <button
+                                v-if="ch.connected || ch.status === 'disconnected'"
+                                type="button"
+                                class="mt-2 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+                                title="Reconnect signs in to the same account again. Use this to switch to another one."
+                                @click="handleUseDifferentAccount(ch)"
+                            >
+                                Use a different account
+                            </button>
                             <p
                                 v-if="ch.channel === 'instagram'"
                                 class="mt-2 text-[11px] leading-snug text-muted-foreground"

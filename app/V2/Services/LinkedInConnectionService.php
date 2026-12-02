@@ -125,13 +125,18 @@ class LinkedInConnectionService
 
         string $failPath = '/integrations?error=1',
 
+        bool $newAccount = false,
+
     ): array {
 
         $context = $this->buildHostedAuthContext($user, $request, $successPath, $failPath);
 
         $existing = $this->consolidateProviderAccount($user->id, 'linkedin');
 
-        $context = $this->appendHostedAuthReconnect($context, $existing);
+        // A fresh sign-in lets the person switch to a different LinkedIn account; a reconnect only accepts the linked one.
+        $context = $newAccount
+            ? $context + ['type' => 'create']
+            : $this->appendHostedAuthReconnect($context, $existing);
 
         $context = app(HostedAuthLocationService::class)
             ->applyToContext($context, $user, $request, 'LINKEDIN');

@@ -93,6 +93,7 @@ class ChannelConnectionService
         ?Request $request = null,
         string $successPath = '/integrations?connected=1',
         string $failPath = '/integrations?error=1',
+        bool $newAccount = false,
     ): array {
         $channel = OutreachChannelRegistry::channels()[$channelKey] ?? null;
         if ($channel === null) {
@@ -119,7 +120,11 @@ class ChannelConnectionService
             ->latest('id')
             ->first();
 
-        $context = $this->appendHostedAuthReconnect($context, $existing, $channelKey);
+        // Signing in again only accepts the account that is already linked. To switch to a
+        // different one, start a fresh sign-in: once it succeeds the old link is released.
+        $context = $newAccount
+            ? $context + ['type' => 'create']
+            : $this->appendHostedAuthReconnect($context, $existing, $channelKey);
         $context = app(HostedAuthLocationService::class)
             ->applyToContext($context, $user, $request, $hostedProvider);
 
