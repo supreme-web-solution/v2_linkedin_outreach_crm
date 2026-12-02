@@ -785,8 +785,8 @@ class OutreachContactEnrichmentService
 
     private function paceMessagingLookup(): void
     {
-        $min = (int) config('services.unipile_pacing.profile_lookup_delay_min_ms', 1000);
-        $max = (int) config('services.unipile_pacing.profile_lookup_delay_max_ms', 3000);
+        $min = (int) config('services.unipile_pacing.profile_lookup_delay_min_ms', 8000);
+        $max = (int) config('services.unipile_pacing.profile_lookup_delay_max_ms', 20000);
         if ($max < $min) {
             $max = $min;
         }

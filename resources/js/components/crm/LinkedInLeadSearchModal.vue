@@ -4,8 +4,9 @@
  * the browser extension offers: filters, a search URL or one profile URL.
  */
 import { Link } from '@inertiajs/vue3';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import AppSelectionCheckbox from '@/components/AppSelectionCheckbox.vue';
+import LinkedInParameterPicker from '@/components/crm/LinkedInParameterPicker.vue';
 import AppSelect from '@/components/ui/AppSelect.vue';
 import { Button } from '@/components/ui/button';
 import {
@@ -28,11 +29,6 @@ const emit = defineEmits<{
 }>();
 
 type Mode = 'filters' | 'url' | 'profile';
-
-interface Place {
-    id: string;
-    label: string;
-}
 
 const MODES: { key: Mode; label: string }[] = [
     { key: 'filters', label: 'Search filters' },
@@ -65,12 +61,9 @@ const needsConnection = ref(false);
 
 const locationText = ref('');
 const locationId = ref('');
-const places = ref<Place[]>([]);
-const placesOpen = ref(false);
-const placesNote = ref('');
-const highlighted = ref(0);
-let placeTimer: ReturnType<typeof setTimeout> | undefined;
-let placeRequest = 0;
+const currentCompanyId = ref('');
+const pastCompanyId = ref('');
+const schoolId = ref('');
 
 const showConnect = computed(() => !props.connected || needsConnection.value);
 
@@ -86,6 +79,9 @@ watch(
         school,
         locationText,
         locationId,
+        currentCompanyId,
+        pastCompanyId,
+        schoolId,
         searchUrl,
         profileUrl,
     ],
@@ -94,108 +90,10 @@ watch(
     },
 );
 
-onBeforeUnmount(() => clearTimeout(placeTimer));
-
 function xsrf(): string {
     const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]*)/);
 
     return match ? decodeURIComponent(match[1]) : '';
-}
-
-function closePlaces() {
-    placesOpen.value = false;
-    placesNote.value = '';
-}
-
-function onLocationInput() {
-    locationId.value = '';
-    places.value = [];
-    clearTimeout(placeTimer);
-    const query = locationText.value.trim();
-    const request = ++placeRequest;
-
-    if (query.length < 2 || !props.connected) {
-        closePlaces();
-
-        return;
-    }
-
-    placeTimer = setTimeout(() => findPlaces(query, request), 280);
-}
-
-async function findPlaces(query: string, request: number) {
-    placesOpen.value = true;
-    placesNote.value = 'Looking up places…';
-
-    try {
-        const res = await fetch(
-            `/leads/linkedin-locations?q=${encodeURIComponent(query)}`,
-            {
-                headers: { Accept: 'application/json' },
-            },
-        );
-        const data = await res.json().catch(() => null);
-
-        if (request !== placeRequest) {
-            return;
-        }
-
-        if (!res.ok || !data?.ok) {
-            needsConnection.value = data?.error_code === 'no_linkedin_account';
-            placesNote.value =
-                data?.message && res.status < 500
-                    ? data.message
-                    : 'Locations could not be loaded. Please try again.';
-
-            return;
-        }
-
-        places.value = data.items;
-        highlighted.value = 0;
-        placesNote.value = data.items.length ? '' : 'No matching places.';
-    } catch {
-        if (request === placeRequest) {
-            placesNote.value =
-                'Locations could not be loaded. Please try again.';
-        }
-    }
-}
-
-function pickPlace(place: Place) {
-    locationText.value = place.label;
-    locationId.value = place.id;
-    placeRequest++;
-    closePlaces();
-}
-
-function onLocationKey(event: KeyboardEvent) {
-    if (!placesOpen.value) {
-        return;
-    }
-
-    if (event.key === 'Escape') {
-        // Close the suggestions only, not the whole window.
-        event.preventDefault();
-        event.stopPropagation();
-        closePlaces();
-
-        return;
-    }
-
-    if (!places.value.length) {
-        return;
-    }
-
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        const step = event.key === 'ArrowDown' ? 1 : -1;
-        highlighted.value =
-            (highlighted.value + step + places.value.length) %
-            places.value.length;
-    } else if (event.key === 'Enter') {
-        event.preventDefault();
-        pickPlace(places.value[highlighted.value]);
-    }
 }
 
 /** The request body, or a message saying what is still missing. */
@@ -237,9 +135,9 @@ function buildRequest(): Record<string, unknown> | string {
     const filters = {
         keywords: keywords.value.trim(),
         title: title.value.trim(),
-        current_company: currentCompany.value.trim(),
-        past_company: pastCompany.value.trim(),
-        school: school.value.trim(),
+        current_company: currentCompanyId.value || currentCompany.value.trim(),
+        past_company: pastCompanyId.value || pastCompany.value.trim(),
+        school: schoolId.value || school.value.trim(),
         location: locationId.value,
     };
 
@@ -268,6 +166,9 @@ function reset() {
             '';
     locationText.value =
         locationId.value =
+        currentCompanyId.value =
+        pastCompanyId.value =
+        schoolId.value =
         degree.value =
         searchUrl.value =
         profileUrl.value =
@@ -425,88 +326,47 @@ async function submit() {
                                 class="font-normal"
                             />
                         </label>
-                        <label class="flex flex-col gap-1 text-sm font-medium">
-                            Current company
-                            <input
-                                v-model="currentCompany"
-                                type="text"
-                                maxlength="255"
-                                placeholder="e.g. Google"
-                                :class="field"
-                                class="font-normal"
-                            />
-                        </label>
-                        <label class="flex flex-col gap-1 text-sm font-medium">
-                            Past company
-                            <input
-                                v-model="pastCompany"
-                                type="text"
-                                maxlength="255"
-                                placeholder="e.g. Microsoft"
-                                :class="field"
-                                class="font-normal"
-                            />
-                        </label>
-                        <label class="flex flex-col gap-1 text-sm font-medium">
-                            School
-                            <input
-                                v-model="school"
-                                type="text"
-                                maxlength="255"
-                                placeholder="e.g. University of Lagos"
-                                :class="field"
-                                class="font-normal"
-                            />
-                        </label>
-                    </div>
-                    <div class="relative flex flex-col gap-1">
-                        <label for="li-location" class="text-sm font-medium"
-                            >Location</label
-                        >
-                        <input
-                            id="li-location"
-                            v-model="locationText"
-                            type="text"
-                            maxlength="200"
-                            autocomplete="off"
-                            role="combobox"
-                            :aria-expanded="placesOpen"
-                            placeholder="Start typing, then pick from the list"
-                            :class="field"
-                            @input="onLocationInput"
-                            @keydown="onLocationKey"
-                            @blur="closePlaces"
+                        <LinkedInParameterPicker
+                            v-model:text="currentCompany"
+                            v-model:id="currentCompanyId"
+                            type="COMPANY"
+                            label="Current company"
+                            placeholder="Search a company, e.g. Google"
+                            noun="companies"
+                            :connected="connected"
+                            @needs-connection="needsConnection = true"
                         />
-                        <div
-                            v-if="placesOpen"
-                            class="absolute top-full right-0 left-0 z-20 mt-1 max-h-48 overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-                            role="listbox"
-                        >
-                            <p
-                                v-if="placesNote"
-                                class="px-2 py-1.5 text-xs text-muted-foreground"
-                            >
-                                {{ placesNote }}
-                            </p>
-                            <button
-                                v-for="(place, index) in places"
-                                :key="place.id"
-                                type="button"
-                                role="option"
-                                :aria-selected="index === highlighted"
-                                class="block w-full rounded px-2 py-1.5 text-left text-sm"
-                                :class="
-                                    index === highlighted
-                                        ? 'bg-accent text-accent-foreground'
-                                        : ''
-                                "
-                                @mouseenter="highlighted = index"
-                                @mousedown.prevent="pickPlace(place)"
-                            >
-                                {{ place.label }}
-                            </button>
-                        </div>
+                        <LinkedInParameterPicker
+                            v-model:text="pastCompany"
+                            v-model:id="pastCompanyId"
+                            type="COMPANY"
+                            label="Past company"
+                            placeholder="Search a company, e.g. Microsoft"
+                            noun="companies"
+                            :connected="connected"
+                            @needs-connection="needsConnection = true"
+                        />
+                        <LinkedInParameterPicker
+                            v-model:text="school"
+                            v-model:id="schoolId"
+                            type="SCHOOL"
+                            label="School"
+                            placeholder="Search a school, e.g. University of Lagos"
+                            noun="schools"
+                            :connected="connected"
+                            @needs-connection="needsConnection = true"
+                        />
                     </div>
+                    <LinkedInParameterPicker
+                        v-model:text="locationText"
+                        v-model:id="locationId"
+                        type="LOCATION"
+                        label="Location"
+                        placeholder="Search a city or country, then pick it"
+                        noun="places"
+                        :connected="connected"
+                        @needs-connection="needsConnection = true"
+                    />
                     <div class="grid gap-3 sm:grid-cols-2">
                         <div class="flex flex-col gap-1 text-sm font-medium">
                             Connection degree

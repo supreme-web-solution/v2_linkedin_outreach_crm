@@ -180,9 +180,14 @@ class LeadsWebController extends Controller
     /** Location suggestions for the LinkedIn search filters. */
     public function linkedInLocations(Request $request, UnipileProvider $provider): JsonResponse
     {
+        $type = strtoupper(trim((string) $request->query('type', 'LOCATION')));
+        if (! in_array($type, ['LOCATION', 'COMPANY', 'SCHOOL'], true)) {
+            return response()->json(['ok' => false, 'message' => 'That kind of search is not available.'], 422);
+        }
+
         $query = trim((string) $request->query('q', ''));
         if (mb_strlen($query) < 2 || mb_strlen($query) > 200) {
-            return response()->json(['ok' => false, 'message' => 'Type at least two letters of the place.'], 422);
+            return response()->json(['ok' => false, 'message' => 'Type at least two letters.'], 422);
         }
 
         $accountId = V2IntegrationAccount::activeUnipileAccountId((int) Auth::id());
@@ -195,9 +200,9 @@ class LeadsWebController extends Controller
         }
 
         try {
-            $items = $provider->listClassicSearchParameters($accountId, 'LOCATION', $query, 20, throwOnFailure: true);
+            $items = $provider->listClassicSearchParameters($accountId, $type, $query, 20, throwOnFailure: true);
         } catch (\Throwable $e) {
-            IntegrationUserErrorMapper::log($e, 'LinkedIn location lookup failed', ['user_id' => Auth::id()]);
+            IntegrationUserErrorMapper::log($e, 'LinkedIn suggestion lookup failed', ['user_id' => Auth::id(), 'type' => $type]);
 
             return response()->json(['ok' => false, 'message' => IntegrationUserErrorMapper::forLeadSearch($e)], 422);
         }

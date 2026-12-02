@@ -100,8 +100,8 @@ class FetchAudiencePhoneBatchJob implements ShouldQueue
 
     private function humanPause(): void
     {
-        $min = max(0, (int) config('services.unipile_pacing.profile_lookup_delay_min_ms', 1000));
-        $max = max($min, (int) config('services.unipile_pacing.profile_lookup_delay_max_ms', 3000));
+        $min = max(0, (int) config('services.unipile_pacing.profile_lookup_delay_min_ms', 8000));
+        $max = max($min, (int) config('services.unipile_pacing.profile_lookup_delay_max_ms', 20000));
 
         if ($max > 0) {
             usleep(random_int($min, $max) * 1000);

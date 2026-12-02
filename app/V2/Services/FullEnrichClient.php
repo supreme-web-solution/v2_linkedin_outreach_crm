@@ -10,6 +10,8 @@ use Illuminate\Support\Facades\Log;
 
 class FullEnrichClient
 {
+    private const MAX_RATE_LIMIT_WAITS = 8;
+
     private static bool $creditsExhausted = false;
 
     public function isConfigured(): bool
@@ -69,6 +71,10 @@ class FullEnrichClient
         ];
 
         $startResponse = $this->request('post', '/contact/enrich/bulk', $payload);
+        if ($startResponse['http_status'] === 429) {
+            sleep($this->rateLimitPause($startResponse, 1));
+            $startResponse = $this->request('post', '/contact/enrich/bulk', $payload);
+        }
         if ($this->isCreditsInsufficientResponse($startResponse)) {
             return new LeadEnrichmentResult;
         }
@@ -86,6 +92,7 @@ class FullEnrichClient
         $deadline = microtime(true) + (int) config('services.fullenrich.poll_timeout_seconds', 90);
         $interval = (int) config('services.fullenrich.poll_interval_seconds', 3);
         $pollAttempt = 0;
+        $rateLimited = 0;
 
         while (microtime(true) < $deadline) {
             if (self::$creditsExhausted) {
@@ -96,6 +103,20 @@ class FullEnrichClient
             $pollAttempt++;
 
             $pollResponse = $this->request('get', '/contact/enrich/bulk/'.$enrichmentId);
+
+            // Too many requests at once: this is not a failed lookup. Wait as long as asked and
+            // keep the lookup alive instead of hammering the service until the time runs out.
+            if ($pollResponse['http_status'] === 429) {
+                $rateLimited++;
+                if ($rateLimited > self::MAX_RATE_LIMIT_WAITS) {
+                    break;
+                }
+                $pause = $this->rateLimitPause($pollResponse, $rateLimited);
+                $deadline += $pause;
+                sleep($pause);
+
+                continue;
+            }
             if ($this->isCreditsInsufficientResponse($pollResponse)) {
                 return new LeadEnrichmentResult;
             }
@@ -129,6 +150,7 @@ class FullEnrichClient
         Log::warning('[FullEnrich] timed out', [
             'enrichment_id' => $enrichmentId,
             'poll_attempts' => $pollAttempt,
+            'rate_limited' => $rateLimited,
         ]);
 
         return new LeadEnrichmentResult(timedOut: true);
@@ -154,6 +176,19 @@ class FullEnrichClient
         }
 
         return false;
+    }
+
+    /**
+     * Seconds to wait after "too many requests": what the service asks for, else a growing pause.
+     *
+     * @param  array{http_status: int, data: array<string, mixed>, retry_after?: int|null}  $response
+     */
+    private function rateLimitPause(array $response, int $attempt): int
+    {
+        $asked = (int) ($response['retry_after'] ?? 0);
+        $pause = $asked > 0 ? $asked : min(20, 2 ** min($attempt, 4));
+
+        return max(1, min(30, $pause)) + random_int(0, 2);
     }
 
     private function isTerminalFailureStatus(string $status): bool
@@ -235,7 +270,7 @@ class FullEnrichClient
         if (! $response->successful()) {
             $status = strtoupper((string) (Arr::get($data, 'status') ?? ''));
 
-            if ($response->status() !== 402 && $status !== 'CREDITS_INSUFFICIENT') {
+            if (! in_array($response->status(), [402, 429], true) && $status !== 'CREDITS_INSUFFICIENT') {
                 Log::warning('[FullEnrich] ✗ '.$method.' '.$path.' → HTTP '.$response->status(), [
                     'status' => $status !== '' ? $status : null,
                 ]);
@@ -244,6 +279,7 @@ class FullEnrichClient
             return [
                 'http_status' => $response->status(),
                 'data' => $data,
+                'retry_after' => (int) $response->header('Retry-After'),
             ];
         }
 

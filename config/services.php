@@ -87,7 +87,7 @@ return [
         'api_key' => env('FULLENRICH_API_KEY'),
         'base_url' => env('FULLENRICH_BASE_URL', 'https://app.fullenrich.com/api/v2'),
         'poll_timeout_seconds' => (int) env('FULLENRICH_POLL_TIMEOUT_SECONDS', 90),
-        'poll_interval_seconds' => (int) env('FULLENRICH_POLL_INTERVAL_SECONDS', 3),
+        'poll_interval_seconds' => (int) env('FULLENRICH_POLL_INTERVAL_SECONDS', 5),
         'request_timeout_seconds' => (int) env('FULLENRICH_REQUEST_TIMEOUT_SECONDS', 30),
     ],
 
@@ -135,8 +135,8 @@ return [
         'chat_launch_stagger_seconds' => (int) env('UNIPILE_CHAT_LAUNCH_STAGGER_SECONDS', 8),
         'chat_launch_jitter_seconds' => (int) env('UNIPILE_CHAT_LAUNCH_JITTER_SECONDS', 7),
         // Random pause between chained profile lookups (email enrichment batches)
-        'profile_lookup_delay_min_ms' => (int) env('UNIPILE_PROFILE_LOOKUP_DELAY_MIN_MS', 1000),
-        'profile_lookup_delay_max_ms' => (int) env('UNIPILE_PROFILE_LOOKUP_DELAY_MAX_MS', 3000),
+        'profile_lookup_delay_min_ms' => (int) env('UNIPILE_PROFILE_LOOKUP_DELAY_MIN_MS', 8000),
+        'profile_lookup_delay_max_ms' => (int) env('UNIPILE_PROFILE_LOOKUP_DELAY_MAX_MS', 20000),
         // Random pause between paginated harvest calls (competitor engagers)
         'harvest_page_delay_min_ms' => (int) env('UNIPILE_HARVEST_PAGE_DELAY_MIN_MS', 800),
         'harvest_page_delay_max_ms' => (int) env('UNIPILE_HARVEST_PAGE_DELAY_MAX_MS', 2500),
