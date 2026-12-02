@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Web;
 
+use App\Http\Middleware\EnsureWorkspace;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -44,6 +45,8 @@ class NewAccountWithoutOrganizationTest extends TestCase
 
     public function test_every_page_loads_for_an_account_with_no_organization(): void
     {
+        // Accounts now get a workspace on their first page; switch that off to prove the pages cope without one.
+        $this->withoutMiddleware(EnsureWorkspace::class);
         Http::preventStrayRequests();
         Http::fake();
 

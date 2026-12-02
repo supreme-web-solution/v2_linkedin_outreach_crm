@@ -198,8 +198,8 @@ async function letAiExecute(): Promise<void> {
 
     <div class="flex flex-col gap-6 p-4 sm:p-5 md:p-6 lg:p-8">
         <div v-if="!hasOrg" class="rounded-2xl border border-yellow-500/40 bg-yellow-500/10 p-4 text-sm text-yellow-700 dark:text-yellow-400">
-            <strong>No organisation linked yet.</strong>
-            Connect the Socifusion extension to this account to auto-create your workspace, or use the extension to sign in.
+            <strong>Your workspace is still being set up.</strong>
+            Refresh this page in a moment. If it keeps showing, contact support.
         </div>
 
         <!-- Welcome banner -->

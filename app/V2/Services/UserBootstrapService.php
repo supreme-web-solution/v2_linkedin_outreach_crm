@@ -17,6 +17,25 @@ class UserBootstrapService
             $organization = V2Organization::query()->find($user->current_organization_id);
         }
 
+        // Already belongs to a workspace (for instance a team member whose current one was lost): use it.
+        if (! $organization) {
+            $membership = V2OrganizationUser::query()
+                ->where('user_id', $user->id)
+                ->where('status', 'active')
+                ->whereHas('organization')
+                ->orderByRaw("case when role = 'owner' then 0 else 1 end")
+                ->orderBy('id')
+                ->first();
+            $existing = $membership ? V2Organization::query()->find($membership->organization_id) : null;
+
+            if ($existing) {
+                // Only point them at it: their role there stays as it is.
+                $user->forceFill(['current_organization_id' => $existing->id])->save();
+
+                return $existing;
+            }
+        }
+
         if (! $organization) {
             $slugBase = Str::slug($user->name ?: explode('@', $user->email)[0]).'-'.$user->id;
 
