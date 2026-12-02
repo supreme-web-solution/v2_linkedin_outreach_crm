@@ -629,7 +629,7 @@ class CommandCenterService
     {
         $trimmed = trim($text);
 
-        if (app(UserTurnIntentService::class)->isInformational($trimmed)) {
+        if (app(UserTurnIntentService::class)->isPlainStatusQuestion($trimmed)) {
             // Do not short-circuit the employee — rewrite so Soci uses get_sales_brief / get_attention_queue tools.
             return [
                 'handled' => false,

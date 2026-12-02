@@ -13,6 +13,45 @@ use Illuminate\Support\Str;
  */
 class UserTurnIntentService
 {
+    /** Status phrases that are only a request for an update (used before the planner runs). */
+    private const STATUS_PATTERNS = [
+        '/\b(what|whats|what\'s)\s+(do\s+we\s+have|have\s+we\s+got|is\s+going\s+on|happened|s\s+happening)\b/',
+        '/\bwhat\s+do\s+we\s+have\s+today\b/',
+        '/\b(today\'s\s+update|daily\s+(summary|update|brief)|catch\s+me\s+up)\b/',
+        '/\b(give\s+me\s+(an\s+)?update|status\s+update|pipeline\s+update)\b/',
+        '/\b(how\s+(are\s+)?things|how\'s\s+it\s+going|how\s+is\s+it\s+going)\b/',
+        '/\b(show\s+me\s+(what\s+we\s+have|today|the\s+pipeline|our\s+numbers))\b/',
+        '/\b(what\'s\s+running|what\s+is\s+running|what\'s\s+active)\b/',
+        '/^(brief|status|update|summary|today)$/i',
+    ];
+
+    /**
+     * A plain request for a status update, with no request to do anything.
+     * This runs before the planner, so it must stay narrow: "I need customers, start now"
+     * is a request to act and has to reach the planner, not be swapped for a status brief.
+     */
+    public function isPlainStatusQuestion(string $message): bool
+    {
+        $lower = Str::lower(trim($message));
+        if ($lower === '' || $this->isProspectDiscoveryRequest($lower)) {
+            return false;
+        }
+
+        if (preg_match('/\b(start|launch|run|activate|send|message|find|get|reach|contact|book|call|delete|pause|create|build)\b/', $lower)
+            && ! preg_match('/^(brief|status|update|summary|today)$/', $lower)
+        ) {
+            return false;
+        }
+
+        foreach (self::STATUS_PATTERNS as $pattern) {
+            if (preg_match($pattern, $lower)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function isInformational(string $message): bool
     {
         $lower = Str::lower(trim($message));

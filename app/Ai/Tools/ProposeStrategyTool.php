@@ -77,8 +77,8 @@ class ProposeStrategyTool extends GatedTool
             $oneShot = true;
         }
 
-        $intent = app(\App\V2\Ai\Services\UserTurnIntentService::class);
-        if ($intent->isDiscoveryOnly($intentSource)) {
+        $intent = app(\App\V2\Ai\Support\TurnMeaning::class);
+        if ($intent->discoveryOnly($intentSource)) {
             return [
                 'blocked' => true,
                 'discovery_only' => true,
@@ -86,14 +86,15 @@ class ProposeStrategyTool extends GatedTool
             ];
         }
         if (! $oneShot && ! $hasList && $this->isDirectAcquisitionGoal($goal)
-            && ! $intent->isInformational($intentSource)
-            && $intent->isOutreachCommand($intentSource)) {
-            $userCount = app(DiscoverProspectsService::class)->inferCountFromQuery($intentSource);
+            && ! $intent->informational($intentSource)
+            && $intent->wantsOutreach($intentSource)) {
+            $userCount = $intent->requestedCount()
+                ?? app(DiscoverProspectsService::class)->inferCountFromQuery($intentSource);
             $discovery = app(DiscoverProspectsService::class)->discover(
                 user: $this->context->user,
                 query: $goal,
                 targetCount: $userCount ?? (isset($request['target_count']) ? (int) $request['target_count'] : null),
-                preferFresh: $explicitTarget || $userCount !== null,
+                preferFresh: $explicitTarget || $userCount !== null || $intent->wantsFreshPeople($intentSource),
                 platform: app(DiscoveryPlatformResolver::class)->resolve(
                     is_array(app(TurnPlanContext::class)->get()) ? app(TurnPlanContext::class)->get() : [],
                     ['platform' => (string) ($request['platform'] ?? 'auto')],

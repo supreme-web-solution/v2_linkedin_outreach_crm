@@ -94,10 +94,10 @@ class DraftCampaignPlanTool extends GatedTool
             ];
         }
 
-        $intent = app(\App\V2\Ai\Services\UserTurnIntentService::class);
+        $meaning = app(\App\V2\Ai\Support\TurnMeaning::class);
         $userMessage = $this->latestUserMessage();
         $intentSource = $userMessage !== '' ? $userMessage : (string) ($request['goal'] ?? '');
-        if ($intent->isDiscoveryOnly($intentSource)) {
+        if ($meaning->discoveryOnly($intentSource)) {
             return [
                 'blocked' => true,
                 'discovery_only' => true,
@@ -239,8 +239,10 @@ class DraftCampaignPlanTool extends GatedTool
         $plan = app(\App\V2\Ai\Services\PlanFunnelService::class)
             ->attachToPlan($plan, $this->context->user);
 
-        $setupOnly = app(\App\V2\Ai\Services\UserTurnIntentService::class)
-            ->wantsCampaignSetupOnly((string) $request['goal']);
+        // The goal text is written by the agent ("Stage outreach for…"), so its words say nothing
+        // about whether the person wanted it sent; the planner's reading of the person does.
+        $setupOnly = app(\App\V2\Ai\Support\TurnMeaning::class)
+            ->setupOnly((string) $request['goal']);
         if ($setupOnly) {
             $plan['setup_only'] = true;
             $plan['status'] = 'awaiting_review';

@@ -482,8 +482,8 @@ class OneShotOutboundCommandCenterService
             (string) ($plan['list_name'] ?? $recipient),
         );
 
-        $setupOnly = $this->intent->wantsCampaignSetupOnly($message)
-            || $this->intent->wantsDraftOnly($message);
+        $meaning = app(\App\V2\Ai\Support\TurnMeaning::class);
+        $setupOnly = $meaning->setupOnly($message) || $meaning->draftOnly($message);
         if ($setupOnly) {
             $plan['setup_only'] = true;
         }

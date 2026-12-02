@@ -7,7 +7,7 @@ use App\V2\Ai\Services\DiscoverProspectsService;
 use App\V2\Ai\Services\MultiChannelCampaignStagingService;
 use App\V2\Ai\Services\TurnExecutionLedger;
 use App\V2\Ai\Services\TurnPlanContext;
-use App\V2\Ai\Services\UserTurnIntentService;
+use App\V2\Ai\Support\TurnMeaning;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Tools\Request;
 use Stringable;
@@ -95,16 +95,20 @@ class DiscoverProspectsTool extends GatedTool
         }
 
         $query = (string) $request['query'];
-        $intent = app(UserTurnIntentService::class);
+        $meaning = app(TurnMeaning::class);
         $userMessage = $this->latestUserMessage();
         $intentSource = $userMessage !== '' ? $userMessage : $query;
 
-        $wantsOutreach = $intent->isOutreachCommand($intentSource);
-        $setupOnly = $intent->wantsCampaignSetupOnly($intentSource);
-        $preferFresh = (bool) ($request['prefer_fresh'] ?? false) || $intent->wantsFreshProspectPull($intentSource);
+        // Act on what the planner understood this turn; keyword checks only when it did not run.
+        $wantsOutreach = $meaning->wantsOutreach($intentSource);
+        $setupOnly = $meaning->setupOnly($intentSource);
+        $preferFresh = $meaning->understood()
+            ? $meaning->wantsFreshPeople($intentSource)
+            : ((bool) ($request['prefer_fresh'] ?? false) || $meaning->wantsFreshPeople($intentSource));
 
         $discover = app(DiscoverProspectsService::class);
-        $userCount = $discover->inferCountFromQuery($intentSource)
+        $userCount = $meaning->requestedCount()
+            ?? $discover->inferCountFromQuery($intentSource)
             ?? $discover->inferCountFromQuery($query);
         $targetCount = $userCount;
         $turnPlan = app(TurnPlanContext::class)->get();

@@ -907,7 +907,9 @@ class AgentOrchestrator
             return $latestApproval;
         }
 
-        if (app(UserTurnIntentService::class)->wantsCampaignSetupOnly($promptMessage)) {
+        // $promptMessage carries our own bracketed guidance ("do NOT LAUNCH" etc.), so its words
+        // cannot tell what the person wanted; the planner's reading can.
+        if (app(\App\V2\Ai\Support\TurnMeaning::class)->setupOnly($promptMessage)) {
             return $latestApproval;
         }
 

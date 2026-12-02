@@ -67,7 +67,7 @@ class MultiChannelCampaignStagingService
 
         $settings = $this->settings->for($user, $organizationId);
         $autonomy = AiAutonomyLevel::tryFrom((int) $settings->autonomy_level) ?? AiAutonomyLevel::Assisted;
-        $setupOnly = $setupOnly || app(UserTurnIntentService::class)->wantsCampaignSetupOnly($goal);
+        $setupOnly = $setupOnly || app(\App\V2\Ai\Support\TurnMeaning::class)->setupOnly($goal);
         $autoLaunch = $autonomy->value >= AiAutonomyLevel::Autopilot->value && ! $setupOnly;
 
         $staged = [];
