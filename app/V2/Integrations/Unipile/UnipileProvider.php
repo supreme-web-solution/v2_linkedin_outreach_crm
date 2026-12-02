@@ -106,6 +106,31 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
         ];
     }
 
+    /**
+     * A copy of a request that is safe to log: secrets hidden, attached files shown by size only.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function loggablePayload(array $payload): array
+    {
+        foreach (['access_token', 'premium_access_token', 'password', 'credentials', 'config', 'proxy'] as $secret) {
+            if (isset($payload[$secret])) {
+                $payload[$secret] = '[redacted]';
+            }
+        }
+
+        if (is_array($payload['attachments'] ?? null)) {
+            foreach ($payload['attachments'] as $index => $attachment) {
+                if (is_array($attachment) && is_string($attachment['content'] ?? null)) {
+                    $payload['attachments'][$index]['content'] = '['.strlen($attachment['content']).' base64 characters]';
+                }
+            }
+        }
+
+        return $payload;
+    }
+
     private function client(bool $retry = false): PendingRequest
     {
         $client = Http::baseUrl($this->baseUrl())
@@ -191,21 +216,22 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
             : ['json' => $payload];
 
         // ── Outbound request log ──────────────────────────────────────────────
-        $logPayload = $payload;
-        foreach (['access_token', 'premium_access_token', 'password', 'credentials', 'config', 'proxy'] as $secret) {
-            if (isset($logPayload[$secret])) {
-                $logPayload[$secret] = '[redacted]';
-            }
-        }
+        $logPayload = $this->loggablePayload($payload);
         Log::debug('[Unipile] → '.$normalizedMethod.' '.$endpoint, [
             'payload' => $logPayload,
         ]);
 
         try {
             // A "not found" while checking whether someone is reachable is a normal answer.
+            $client = $this->client($normalizedMethod === 'GET');
+            // Uploading files takes far longer than an ordinary call.
+            if (! empty($payload['attachments'])) {
+                $client->timeout(120);
+            }
+
             $response = AppErrorRecorder::ignoring(
                 $quiet ? [404, 422] : [],
-                fn () => $this->client($normalizedMethod === 'GET')->send($normalizedMethod, $endpoint, $options)->throw(),
+                fn () => $client->send($normalizedMethod, $endpoint, $options)->throw(),
             );
         } catch (RequestException $exception) {
             $status = $exception->response?->status() ?? 502;
@@ -249,7 +275,7 @@ class UnipileProvider implements AccountProviderInterface, SearchProviderInterfa
                 [
                     'method'   => $normalizedMethod,
                     'endpoint' => $endpoint,
-                    'payload'  => $payload,
+                    'payload'  => $logPayload,
                     'response' => $responseBody,
                     'hint'     => $this->errorHint(is_array($responseBody) ? $responseBody : [], $status),
                     'error_code' => is_array($responseBody) ? ($responseBody['type'] ?? null) : null,

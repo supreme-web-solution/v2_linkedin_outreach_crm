@@ -112,8 +112,10 @@ class ContentWebController extends Controller
         ]);
 
         if ($status === 'ready_to_publish') {
-            PublishV2ContentPostJob::dispatchSync($post->id);
-        } elseif ($status === 'scheduled') {
+            return $this->publishAndReport($post);
+        }
+
+        if ($status === 'scheduled') {
             PublishV2ContentPostJob::dispatch($post->id)->delay($scheduledAt);
         }
 
@@ -160,8 +162,10 @@ class ContentWebController extends Controller
         ]);
 
         if ($status === 'ready_to_publish') {
-            PublishV2ContentPostJob::dispatchSync($post->id);
-        } elseif ($status === 'scheduled') {
+            return $this->publishAndReport($post);
+        }
+
+        if ($status === 'scheduled') {
             PublishV2ContentPostJob::dispatch($post->id)->delay($scheduledAt);
         }
 
@@ -243,9 +247,23 @@ class ContentWebController extends Controller
         }
 
         $post->update(['status' => 'ready_to_publish', 'scheduled_at' => now()]);
-        PublishV2ContentPostJob::dispatchSync($post->id);
 
-        return redirect()->route('content')->with('success', 'Post sent to LinkedIn.');
+        return $this->publishAndReport($post);
+    }
+
+    /** Publishes now and tells the person what actually happened. */
+    private function publishAndReport(V2ContentPost $post): RedirectResponse
+    {
+        PublishV2ContentPostJob::dispatchSync($post->id);
+        $post->refresh();
+        $meta = (array) $post->meta;
+        $redirect = redirect()->route('content');
+
+        return match ($post->status) {
+            'published' => $redirect->with('success', 'Posted to LinkedIn.'),
+            'failed' => $redirect->with('error', 'Your post was saved but not published. '.($meta['publish_error'] ?? '')),
+            default => $redirect->with('success', (string) ($meta['publish_note'] ?? 'Post sent to LinkedIn.')),
+        };
     }
 
     public function schedule(Request $request, int $id): JsonResponse

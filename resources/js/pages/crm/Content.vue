@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AppSelect from '@/components/ui/AppSelect.vue';
+import FlashBanner from '@/components/ui/FlashBanner.vue';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, watch } from 'vue';
 import { AlertCircle, ChevronLeft, Clock, Copy, Edit2, Eye, FileText, Image as ImageIcon, Lightbulb, Loader2, PenLine, Rocket, Save, Send, Sparkles, Trash2, Type, Upload, Video, X } from '@lucide/vue';
@@ -158,6 +159,11 @@ const viewOpen = computed({
         if (!open) viewingPost.value = null;
     },
 });
+
+function publishProblem(post: Post): string {
+    if (post.status === 'published') return '';
+    return String(post.meta?.publish_error ?? post.meta?.publish_note ?? '');
+}
 
 function postImageUrls(post: Post | null): string[] {
     if (!post?.meta) return [];
@@ -607,6 +613,8 @@ async function rewrite(mode: 'shorten' | 'expand') {
             </AppToolbarButton>
         </div>
 
+        <FlashBanner class="mx-6 mt-4 !mb-0" />
+
         <div v-if="!hasOrg" class="m-6 rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-700">
             Connect your workspace first.
         </div>
@@ -760,6 +768,7 @@ async function rewrite(mode: 'shorten' | 'expand') {
                                 </td>
                                 <td class="px-4 py-3">
                                     <span class="rounded-full px-2 py-0.5 text-xs font-medium" :class="statusMap[post.status] ?? 'bg-slate-100 text-slate-600'">{{ post.status }}</span>
+                                    <p v-if="publishProblem(post)" class="mt-1 max-w-[16rem] text-xs text-amber-700 dark:text-amber-300">{{ publishProblem(post) }}</p>
                                 </td>
                                 <td class="px-4 py-3 text-xs text-muted-foreground">
                                     {{ fmtDate(post.scheduled_at || post.published_at || post.created_at) }}
@@ -1086,6 +1095,13 @@ async function rewrite(mode: 'shorten' | 'expand') {
                 </DialogHeader>
 
                 <div v-if="viewingPost" class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+                    <p
+                        v-if="publishProblem(viewingPost)"
+                        class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200"
+                    >
+                        {{ publishProblem(viewingPost) }}
+                    </p>
+
                     <p class="whitespace-pre-wrap text-sm leading-relaxed text-foreground">
                         {{ viewingPost.content }}
                     </p>
