@@ -26,6 +26,7 @@ use App\V2\Support\DeletedCampaignArtifactCleaner;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -54,7 +55,7 @@ class CampaignsWebController extends Controller
 
         $campaigns = $query
             ? $query->latest()->paginate(12)->appends($request->query())
-            : collect()->paginate(1);
+            : new LengthAwarePaginator([], 0, 12, 1, ['path' => $request->url()]);
 
         if ($query) {
             $campaigns->getCollection()->transform(function (V2Campaign $c) {

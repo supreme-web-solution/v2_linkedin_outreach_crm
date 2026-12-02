@@ -13,6 +13,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -45,7 +46,7 @@ class ContentWebController extends Controller
 
         $posts = $postsQuery
             ? $postsQuery->latest()->paginate(20)->appends($request->query())
-            : collect()->paginate(1);
+            : new LengthAwarePaginator([], 0, 20, 1, ['path' => $request->url()]);
 
         $stats = $orgId ? [
             'total'     => V2ContentPost::where('organization_id', $orgId)->count(),
