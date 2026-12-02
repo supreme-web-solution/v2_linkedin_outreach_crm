@@ -72,6 +72,19 @@ class PlatformAllocationService
     }
 
     /**
+     * True when the request still needs people to be found, but no platform is connected to search.
+     * A background search would try, find nothing and end blocked.
+     *
+     * @param  array<string, mixed>  $plan
+     */
+    public function cannotSearchForMissingPeople(User $user, array $plan): bool
+    {
+        $deficit = (int) (($plan['state_evaluation']['remaining_deficit'] ?? 1));
+
+        return $deficit > 0 && $this->searchableChannels($user) === [];
+    }
+
+    /**
      * Split requested count evenly across connected searchable platforms (no channel favored).
      *
      * @param  list<string>  $channels

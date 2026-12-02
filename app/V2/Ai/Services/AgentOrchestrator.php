@@ -643,6 +643,15 @@ class AgentOrchestrator
             $settings,
             $conversation,
         );
+        // Nothing to search with and not enough people saved yet: a background search would try, find
+        // nothing and end blocked, after the chat already promised an update. Say so now instead.
+        $noSearchPlatform = false;
+        if (($plan['workflow_eligible'] ?? false)
+            && app(PlatformAllocationService::class)->cannotSearchForMissingPeople($user, $plan)
+        ) {
+            $plan['workflow_eligible'] = false;
+            $noSearchPlatform = true;
+        }
         if ($plan['workflow_eligible'] ?? false) {
             $workflowRun = app(WorkflowRuntimeService::class)->start(
                 $user,
@@ -719,6 +728,12 @@ class AgentOrchestrator
                 .' owns orchestration in the background — do NOT call discover_prospects or draft_campaign_plan. '
                 .'Discovery and campaign staging run asynchronously; the chat snapshot may show 0 until the worker finishes. '
                 .'Tell the user discovery is in progress and they will get a follow-up here when the list is saved or a plan is ready for Review & Launch.]'
+                ."\n\n".$promptMessage;
+        }
+        if ($noSearchPlatform) {
+            $promptMessage = '[No search platform is connected (LinkedIn or Instagram), so no search is running and none can start. '
+                .'Do NOT say discovery is in progress or promise an update. Tell the user plainly to connect LinkedIn (or Instagram) on the Integrations page first, '
+                .'then ask again. You may still outline the plan.]'
                 ."\n\n".$promptMessage;
         }
         $verifier = app(PostExecutionVerifierService::class);
@@ -818,7 +833,8 @@ class AgentOrchestrator
             $verification,
             $promptMessage,
         );
-        if (! ($verification['ok'] ?? false)) {
+        // With no platform to search, the reply already says why nothing happened; the warning would repeat it.
+        if (! ($verification['ok'] ?? false) && ! $noSearchPlatform) {
             $reply = trim($reply."\n\nVerification warning: ".implode(' ', $verification['warnings'] ?? []));
         }
 
