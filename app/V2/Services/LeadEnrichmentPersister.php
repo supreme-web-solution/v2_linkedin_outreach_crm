@@ -10,6 +10,7 @@ use App\Models\V2LeadContactOverlay;
 use App\V2\Enrichment\LeadEnrichmentInput;
 use App\V2\Enrichment\LeadEnrichmentResult;
 use App\V2\Outreach\OutreachLeadContactResolver;
+use Illuminate\Database\Eloquent\Model;
 
 class LeadEnrichmentPersister
 {
@@ -27,11 +28,15 @@ class LeadEnrichmentPersister
         } elseif ($result->emailLookupAttempted) {
             $updates['email_fetch_status'] = 'completed';
             $updates['email_fetch_attempted_at'] = now();
+        } else {
+            $updates += $this->reopenIfWaiting($item, 'email_fetch_status');
         }
 
         if ($result->phoneLookupAttempted && ! $result->isSoftTimeout()) {
             $updates['phone_fetch_status'] = 'completed';
             $updates['phone_fetch_attempted_at'] = now();
+        } elseif (! $result->isSoftTimeout()) {
+            $updates += $this->reopenIfWaiting($item, 'phone_fetch_status');
         }
 
         if (! empty($result->email) && empty($item->con_email)) {
@@ -64,6 +69,8 @@ class LeadEnrichmentPersister
         if ($result->phoneLookupAttempted && ! $result->isSoftTimeout()) {
             $updates['phone_fetch_status'] = 'completed';
             $updates['phone_fetch_attempted_at'] = now();
+        } elseif (! $result->isSoftTimeout()) {
+            $updates += $this->reopenIfWaiting($lead, 'phone_fetch_status');
         }
 
         if ($result->isSoftTimeout()) {
@@ -72,6 +79,8 @@ class LeadEnrichmentPersister
         } elseif ($result->emailLookupAttempted) {
             $updates['email_fetch_status'] = 'completed';
             $updates['email_fetch_attempted_at'] = now();
+        } else {
+            $updates += $this->reopenIfWaiting($lead, 'email_fetch_status');
         }
 
         foreach ([
@@ -116,11 +125,28 @@ class LeadEnrichmentPersister
         if ($result->phoneLookupAttempted && ! $result->isSoftTimeout()) {
             $updates['phone_fetch_status'] = 'completed';
             $updates['phone_fetch_attempted_at'] = now();
+        } elseif (! $result->isSoftTimeout()) {
+            $updates += $this->reopenIfWaiting($lead, 'phone_fetch_status');
         }
 
         if ($updates !== []) {
             $lead->update($updates);
         }
+    }
+
+    /**
+     * A lookup that never ran (LinkedIn signed out, no credits, not set up) must not leave the row
+     * spinning on "Searching": put it back to open so the Enrich button returns and it can be retried.
+     *
+     * @return array<string, null>
+     */
+    private function reopenIfWaiting(Model $model, string $statusField): array
+    {
+        if (! in_array($model->{$statusField}, ['processing', 'pending'], true)) {
+            return [];
+        }
+
+        return [$statusField => null];
     }
 
     private function persistOverlayFromAudience(AudienceList $item, LeadEnrichmentResult $result, int $userId): void

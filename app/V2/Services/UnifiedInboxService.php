@@ -710,11 +710,6 @@ class UnifiedInboxService
     {
         $fromEmail = $emailItem['from_email'];
         if ($fromEmail === '') {
-            Log::info('[Unipile webhook] email import skipped (no from)', [
-                'user_id' => $userId,
-                'email_id' => $emailItem['provider_message_id'] ?? null,
-            ]);
-
             return;
         }
 
@@ -779,13 +774,6 @@ class UnifiedInboxService
         }
 
         if (! $conversation) {
-            Log::info('[Unipile webhook] email import skipped (no thread/lead)', [
-                'user_id' => $userId,
-                'from' => $fromEmail,
-                'prospect' => $prospectEmail,
-                'email_id' => $emailItem['provider_message_id'] ?? null,
-            ]);
-
             return;
         }
 

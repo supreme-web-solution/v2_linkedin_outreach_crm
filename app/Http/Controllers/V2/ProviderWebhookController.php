@@ -60,14 +60,6 @@ class ProviderWebhookController extends Controller
             $userId = (int) $match[1];
         }
 
-        \Illuminate\Support\Facades\Log::info('[Unipile webhook] received', [
-            'event_type' => $eventType,
-            'event_id' => $eventId,
-            'account_id' => $accountId !== '' ? $accountId : null,
-            'user_id' => $userId,
-            'raw_type' => Arr::get($payload, 'type') ?? Arr::get($payload, 'event'),
-        ]);
-
         $record = $this->persistenceService->createProviderAuditEvent(
             $userId,
             $eventType,

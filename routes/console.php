@@ -17,6 +17,7 @@ Artisan::command('calls:dispatch-due', function (CallOrchestrationService $orche
 })->purpose('Send due call messages and pre-call reminders via Unipile');
 
 Schedule::command('calls:dispatch-due')->everyMinute();
+Schedule::command('enrichment:release-stuck')->everyTenMinutes()->withoutOverlapping();
 
 Artisan::command('voice:dispatch-due', function (\App\V2\Voice\VoiceCallScheduler $scheduler) {
     $r = $scheduler->dispatchDue();

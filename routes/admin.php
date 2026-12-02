@@ -29,6 +29,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('ai-errors', [AdminAiErrorLogsWebController::class, 'index'])->name('admin.ai-errors');
         Route::get('error-log', [AdminErrorLogWebController::class, 'index'])->name('admin.error-log');
+        Route::get('webhook-events', [AdminWebhookEventsWebController::class, 'index'])->name('admin.webhook-events');
         Route::delete('error-log', [AdminErrorLogWebController::class, 'destroy'])->name('admin.error-log.clear');
     });
 

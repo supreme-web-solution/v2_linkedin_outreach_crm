@@ -162,6 +162,7 @@ const adminNavItems = computed<NavItem[]>(() => {
             children: [
                 { title: 'Error log', href: '/admin/error-log', icon: FileText },
                 { title: 'Soci errors', href: '/admin/ai-errors', icon: Bot },
+                { title: 'Webhook events', href: '/admin/webhook-events', icon: FileText },
             ],
         });
     }

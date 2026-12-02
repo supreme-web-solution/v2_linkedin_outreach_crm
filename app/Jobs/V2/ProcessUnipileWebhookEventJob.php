@@ -50,24 +50,12 @@ class ProcessUnipileWebhookEventJob implements ShouldQueue
 
         $payload = is_array($event->payload) ? $event->payload : [];
         if ($this->shouldSkipDisabledChannel($payload)) {
-            \Illuminate\Support\Facades\Log::info('[Unipile webhook] skipped disabled channel', [
-                'event_id' => $event->event_id,
-                'event_type' => $event->event_type,
-                'provider' => Arr::get($payload, 'account_provider') ?? Arr::get($payload, 'provider'),
-            ]);
             $event->forceFill(['processed_at' => now()])->save();
 
             return;
         }
 
         $eventType = $event->event_type;
-        \Illuminate\Support\Facades\Log::info('[Unipile webhook] processing', [
-            'provider_event_id' => $event->id,
-            'event_id' => $event->event_id,
-            'event_type' => $eventType,
-            'user_id' => $event->user_id,
-            'account_id' => Arr::get($payload, 'account_id') ?? Arr::get($payload, 'data.account_id'),
-        ]);
         $knownEventTypes = [
             'message.received',
             'new_message',
