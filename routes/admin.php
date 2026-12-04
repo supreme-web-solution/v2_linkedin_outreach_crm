@@ -5,6 +5,7 @@ use App\Http\Controllers\Web\AdminAiCallingSettingsWebController;
 use App\Http\Controllers\Web\AdminAiErrorLogsWebController;
 use App\Http\Controllers\Web\AdminErrorLogWebController;
 use App\Http\Controllers\Web\AdminUsersWebController;
+use App\Http\Controllers\Web\AdminWebhookEventsWebController;
 use App\Http\Controllers\Web\ResellerUsersWebController;
 use Illuminate\Support\Facades\Route;
 
