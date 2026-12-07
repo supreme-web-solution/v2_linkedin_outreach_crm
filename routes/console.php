@@ -174,3 +174,59 @@ Artisan::command('whitelabel:release {domain}', function (\App\V2\WhiteLabel\Dom
     $domains->remove($brand);
     $this->info('Released.');
 })->purpose('Disconnect a domain from the account that holds it (support use)');
+
+// One-off switch to a new set of JVZoo products. Safe to repeat: purchases of current products are kept.
+Artisan::command('billing:reset-to-fe {--force : Apply the changes. Without it, only report them}', function (\App\V2\Services\EntitlementService $entitlements) {
+    $apply = (bool) $this->option('force');
+    if ($apply) {
+        $this->call('db:seed', ['--class' => \Database\Seeders\ProductSeeder::class, '--force' => true]);
+    }
+
+    // What current products grant, read from config so a dry run needs no database changes.
+    $current = collect(config('billing.jvzoo_products', []))->mapWithKeys(fn (array $product) => [
+        (string) $product['product_id'] => isset($product['bundle'])
+            ? config('billing.bundles.'.$product['bundle'], [])
+            : ($product['entitlements'] ?? []),
+    ]);
+
+    $changed = 0;
+    $skipped = 0;
+    \App\Models\User::query()->chunkById(200, function ($users) use ($entitlements, $current, $apply, &$changed, &$skipped) {
+        foreach ($users as $user) {
+            if ($entitlements->isPlatformAdmin($user)) {
+                $skipped++;
+
+                continue;
+            }
+
+            $before = $entitlements->list($user);
+            $sales = \App\Models\V2ProductTransaction::query()->where('user_id', $user->id)->get();
+            $refunded = $sales->where('transaction_type', 'RFND')->pluck('transaction_id');
+            $bought = $sales->where('transaction_type', 'SALE')
+                ->whereNotIn('transaction_id', $refunded)
+                ->flatMap(fn ($sale) => $current->get($sale->product_id, []));
+
+            // Switches only an admin sets are not products, so they stay.
+            $after = collect(['FE'])
+                ->merge(array_intersect($before, ['WhiteLabel', 'AiCalling']))
+                ->merge($bought)
+                ->unique()->values()->all();
+
+            if (array_diff($before, $after) === [] && array_diff($after, $before) === []) {
+                continue;
+            }
+
+            $changed++;
+            $this->line($user->email.': ['.implode(', ', $before).'] -> ['.implode(', ', $after).']');
+            if ($apply) {
+                $user->forceFill(['entitlements' => $after])->save();
+            }
+        }
+    });
+
+    $this->info(($apply ? 'Changed ' : 'Would change ').$changed.' account(s); '.$skipped.' platform admin(s) left as they are.');
+    if (! $apply) {
+        $this->comment('Nothing was changed. Run again with --force to apply.');
+    }
+})->purpose('Remove old product IDs and put accounts back to FE plus what they bought from current products');
+

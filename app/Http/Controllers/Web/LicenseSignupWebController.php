@@ -52,7 +52,7 @@ class LicenseSignupWebController extends Controller
 
     public function storeBundle(Request $request): RedirectResponse
     {
-        return $this->store($request, config('billing.bundles.full', []), 'Full bundle access activated.');
+        return $this->store($request, config('billing.bundles.enterprise', []), 'Full bundle access activated.');
     }
 
     public function storeReseller(Request $request): RedirectResponse

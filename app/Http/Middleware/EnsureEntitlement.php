@@ -28,6 +28,9 @@ class EnsureEntitlement
         } elseif ($entitlement === 'WhiteLabel') {
             // No Bundle fallback: only the account's own switch counts.
             abort_unless($this->entitlements->canWhiteLabel($user), 403);
+        } elseif (array_key_exists($entitlement, config('billing.upgrade_pages', []))) {
+            // Sold on its own: the older Bundle does not include it.
+            abort_unless($this->entitlements->has($user, $entitlement), 403);
         } elseif ($entitlement === 'FE') {
             if (! $this->entitlements->canAccessCrm($user)) {
                 return redirect()->route('license.fe')->with('error', 'Purchase FE access or activate your license to use the CRM.');

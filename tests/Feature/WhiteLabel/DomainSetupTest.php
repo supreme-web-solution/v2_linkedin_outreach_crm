@@ -232,13 +232,16 @@ class DomainSetupTest extends WhiteLabelTestCase
         $this->assertSame('Second', WhiteLabel::query()->where('owner_user_id', $second->id)->value('brand_name'));
     }
 
-    public function test_no_licence_includes_white_label(): void
+    public function test_only_the_enterprise_product_includes_white_label(): void
     {
         foreach ([['FE'], ['FE', 'Reseller'], ['FE', 'Bundle', 'Reseller']] as $entitlements) {
             $this->actingAs($this->account($entitlements))->get('/reseller/white-label')->assertForbidden();
         }
 
-        $this->assertNotContains('WhiteLabel', array_merge(...array_values(config('billing.bundles'))));
+        $this->assertSame(['enterprise'], array_keys(array_filter(
+            config('billing.bundles'),
+            fn (array $bundle) => in_array('WhiteLabel', $bundle, true),
+        )));
     }
 
     public function test_admin_switches_white_label_on_and_off_for_many_accounts(): void

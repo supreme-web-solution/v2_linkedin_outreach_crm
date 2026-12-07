@@ -31,6 +31,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('unlimited-traffic', fn () => redirect()->route('bonus.unlimited-traffic'));
     });
 
+    foreach (config('billing.upgrade_pages', []) as $entitlement => $page) {
+        Route::inertia('upgrades/'.$page['slug'], 'upgrades/'.$page['component'])
+            ->middleware('entitlement:'.$entitlement)->name('upgrades.'.$page['slug']);
+    }
+
     Route::get('affiliate-campaign-vault', [BonusWebController::class, 'affiliateCampaignVault'])
         ->middleware('entitlement:AffiliateCampaignVault')->name('addons.affiliate-campaign-vault');
     Route::get('profit-multiplier', [BonusWebController::class, 'profitMultiplier'])

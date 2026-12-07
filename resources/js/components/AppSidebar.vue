@@ -2,6 +2,12 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import {
     AlertTriangle,
+    BadgeCheck,
+    BookOpen,
+    Briefcase,
+    Gift,
+    MessageSquarePlus,
+    Rocket,
     BarChart3,
     Bell,
     Coins,
@@ -59,6 +65,15 @@ function hasAny(keys: string[]): boolean {
     if (isPlatformAdmin.value) return true;
     return keys.some((k) => entitlements.value.includes(k));
 }
+
+const upgradeIcons: Record<string, typeof Sparkles> = {
+    WhiteLabelLicense: BadgeCheck,
+    AffiliateOffers: Gift,
+    FeatureRequest: MessageSquarePlus,
+    VipSession: Rocket,
+    BlueprintVault: BookOpen,
+    DfyAgencyAccelerator: Briefcase,
+};
 
 const overviewItems: NavItem[] = [
     { title: 'Dashboard', href: dashboard(), icon: LayoutGrid },
@@ -149,6 +164,9 @@ const upgradeNavItems = computed<NavItem[]>(() => {
     if (isReseller.value) {
         items.push({ title: 'Reseller', href: '/reseller/users', icon: Users });
     }
+    const upgradePages = (page.props.upgradePages as { title: string; href: string; key: string }[]) ?? [];
+    items.push(...upgradePages.map(({ title, href, key }) => ({ title, href, icon: upgradeIcons[key] ?? Sparkles })));
+
     if (hasAny(['AffiliateCampaignVault', 'Bundle'])) {
         items.push({ title: 'Affiliate Campaign Vault', href: '/affiliate-campaign-vault', icon: Vault });
     }

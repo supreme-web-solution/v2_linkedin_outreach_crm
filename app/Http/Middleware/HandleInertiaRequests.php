@@ -45,6 +45,10 @@ class HandleInertiaRequests extends Middleware
             'aiCallingEnabled' => $user ? $entitlements->canAccessAiCalling($user) : false,
             'isReseller' => $user ? $entitlements->isReseller($user) : false,
             'showAdminPages' => $user && $entitlements->isPlatformAdmin($user) && $this->adminPagesOpen(),
+            'upgradePages' => $user ? collect(config('billing.upgrade_pages', []))
+                ->filter(fn (array $page, string $key) => $entitlements->has($user, $key))
+                ->map(fn (array $page) => ['title' => $page['title'], 'href' => '/upgrades/'.$page['slug'], 'key' => $page['component']])
+                ->values()->all() : [],
             'canWhiteLabel' => $user ? $entitlements->canWhiteLabel($user) : false,
             'isImpersonating' => (bool) session('impersonator_id'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',

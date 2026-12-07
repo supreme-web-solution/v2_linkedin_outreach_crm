@@ -19,6 +19,10 @@ class JvzooProductAccessTest extends TestCase
 
     private const FULL = ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier'];
 
+    private const ENTERPRISE = ['FE', 'Reseller', 'WhiteLabel', 'WhiteLabelLicense', 'AffiliateOffers', 'FeatureRequest', 'VipSession', 'BlueprintVault'];
+
+    private const PAGES = ['white-label-license', 'affiliate-offers', 'feature-requests', 'vip-activation-session', 'campaign-blueprint-vault'];
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -30,13 +34,13 @@ class JvzooProductAccessTest extends TestCase
 
     public function test_seeder_syncs_new_products_and_removes_old_ones(): void
     {
-        V2Product::query()->create(['product_id' => '433885', 'name' => 'Old FE', 'entitlements' => ['FE']]);
+        V2Product::query()->create(['product_id' => '455425', 'name' => 'Old FE', 'entitlements' => ['FE']]);
 
         $this->seed(ProductSeeder::class);
 
-        $this->assertDatabaseMissing('v2_products', ['product_id' => '433885']);
+        $this->assertDatabaseMissing('v2_products', ['product_id' => '455425']);
         $this->assertEqualsCanonicalizing(
-            ['455425', '455427', '456171', '456173', '456225', '456227', '456183', '456187', '456221', '456223'],
+            ['466053', '466059', '467205', '467187', '467189', '467211'],
             V2Product::query()->pluck('product_id')->all()
         );
     }
@@ -47,16 +51,12 @@ class JvzooProductAccessTest extends TestCase
     public static function productProvider(): array
     {
         return [
-            'FE' => ['455425', ['FE']],
-            'Bundle' => ['455427', self::FULL],
-            'Fast-pass 456171' => ['456171', self::FULL],
-            'Fast-pass 456173' => ['456173', self::FULL],
-            'Reseller 456225' => ['456225', ['Reseller']],
-            'Reseller 456227' => ['456227', ['Reseller']],
-            'Affiliate Campaign Vault 456183' => ['456183', ['AffiliateCampaignVault']],
-            'Affiliate Campaign Vault 456187' => ['456187', ['AffiliateCampaignVault']],
-            'Profit Multiplier 456221' => ['456221', ['ProfitMultiplier']],
-            'Profit Multiplier 456223' => ['456223', ['ProfitMultiplier']],
+            'FE' => ['466053', ['FE']],
+            'FE + Reseller' => ['466059', ['FE', 'Reseller']],
+            'Enterprise' => ['467205', self::ENTERPRISE],
+            'Reseller 467187' => ['467187', ['Reseller']],
+            'Reseller 467189' => ['467189', ['Reseller']],
+            'DFY Agency Accelerator' => ['467211', ['DfyAgencyAccelerator']],
         ];
     }
 
@@ -83,7 +83,7 @@ class JvzooProductAccessTest extends TestCase
 
         $this->actingAs($admin)->getJson("/admin/users/{$user->id}/permissions")
             ->assertOk()
-            ->assertJsonPath('options', [...self::FULL, 'AiCalling', 'WhiteLabel']);
+            ->assertJsonPath('options', config('billing.entitlements'));
 
         $this->actingAs($admin)->put('/admin/users/entitlements', [
             'user_id' => $user->id,
@@ -100,16 +100,16 @@ class JvzooProductAccessTest extends TestCase
     {
         $this->seed(ProductSeeder::class);
 
-        $this->post('/webhooks/jvzoo', $this->ipn('455425', 'stack@example.com', 'TX-1'))->assertOk();
-        $this->post('/webhooks/jvzoo', $this->ipn('456225', 'stack@example.com', 'TX-2'))->assertOk();
-        $this->post('/webhooks/jvzoo', $this->ipn('456183', 'stack@example.com', 'TX-3'))->assertOk();
+        $this->post('/webhooks/jvzoo', $this->ipn('466053', 'stack@example.com', 'TX-1'))->assertOk();
+        $this->post('/webhooks/jvzoo', $this->ipn('467187', 'stack@example.com', 'TX-2'))->assertOk();
+        $this->post('/webhooks/jvzoo', $this->ipn('467211', 'stack@example.com', 'TX-3'))->assertOk();
 
         $user = User::query()->where('email', 'stack@example.com')->firstOrFail();
-        $this->assertEqualsCanonicalizing(['FE', 'Reseller', 'AffiliateCampaignVault'], $user->entitlements);
+        $this->assertEqualsCanonicalizing(['FE', 'Reseller', 'DfyAgencyAccelerator'], $user->entitlements);
 
         $this->actingAs($user)->get('/reseller/users')->assertOk();
-        $this->actingAs($user)->get('/affiliate-campaign-vault')->assertOk();
-        $this->actingAs($user)->get('/profit-multiplier')->assertForbidden();
+        $this->actingAs($user)->get('/upgrades/dfy-agency-accelerator')->assertOk();
+        $this->actingAs($user)->get('/upgrades/affiliate-offers')->assertForbidden();
         $this->actingAs($user)->get('/bonus/dfy-campaign')->assertForbidden();
     }
 
@@ -149,6 +149,43 @@ class JvzooProductAccessTest extends TestCase
         ] as $url) {
             $this->actingAs($user)->get($url)->assertOk();
         }
+    }
+
+    public function test_enterprise_buyer_gets_the_five_pages_and_the_white_label_tool(): void
+    {
+        $this->seed(ProductSeeder::class);
+        $this->post('/webhooks/jvzoo', $this->ipn('467205', 'vip@example.com', 'TX-VIP'))->assertOk();
+        $buyer = User::query()->where('email', 'vip@example.com')->firstOrFail();
+        Mail::assertSent(\App\Mail\WelcomeLicenseMail::class, fn ($mail) => str_contains($mail->render(), route('login')));
+
+        $this->actingAs($buyer)->get('/dashboard')->assertInertia(fn ($page) => $page->has('upgradePages', 5));
+        foreach (self::PAGES as $slug) {
+            $this->actingAs($buyer)->get('/upgrades/'.$slug)->assertOk();
+        }
+        $this->actingAs($buyer)->get('/upgrades/dfy-agency-accelerator')->assertForbidden();
+        $this->actingAs($buyer)->get('/reseller/white-label')->assertOk();
+
+        $older = User::factory()->create(['entitlements' => self::FULL]);
+        $this->actingAs($older)->get('/upgrades/affiliate-offers')->assertForbidden();
+    }
+
+    public function test_reset_to_fe_keeps_admins_switches_and_new_purchases(): void
+    {
+        $this->seed(ProductSeeder::class);
+        $this->post('/webhooks/jvzoo', $this->ipn('467211', 'new@example.com', 'TX-NEW'))->assertOk();
+        $old = User::factory()->create(['entitlements' => [...self::FULL, 'WhiteLabel']]);
+        $none = User::factory()->create(['entitlements' => []]);
+        $admin = User::factory()->create(['is_platform_admin' => true, 'entitlements' => self::FULL]);
+
+        $this->artisan('billing:reset-to-fe')->assertSuccessful();
+        $this->assertEqualsCanonicalizing([...self::FULL, 'WhiteLabel'], $old->fresh()->entitlements);
+
+        $this->artisan('billing:reset-to-fe', ['--force' => true])->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing(['FE', 'WhiteLabel'], $old->fresh()->entitlements);
+        $this->assertSame(['FE'], $none->fresh()->entitlements);
+        $this->assertEqualsCanonicalizing(self::FULL, $admin->fresh()->entitlements);
+        $this->assertEqualsCanonicalizing(['FE', 'DfyAgencyAccelerator'], User::query()->where('email', 'new@example.com')->firstOrFail()->entitlements);
     }
 
     public function test_legacy_oto_entitlements_are_migrated(): void

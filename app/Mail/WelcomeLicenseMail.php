@@ -29,10 +29,11 @@ class WelcomeLicenseMail extends Mailable
     public function content(): Content
     {
         return new Content(
-            htmlString: '<p>Hi '.$this->user->name.',</p>'
+            htmlString: '<p>Hi '.e($this->user->name).',</p>'
                 .'<p>Your purchase has been activated. Log in with:</p>'
-                .'<p><strong>Email:</strong> '.$this->user->email.'<br>'
-                .'<strong>Password:</strong> '.$this->plainPassword.'</p>'
+                .'<p><strong>Email:</strong> '.e($this->user->email).'<br>'
+                .'<strong>Password:</strong> '.e($this->plainPassword).'</p>'
+                .'<p><a href="'.e(route('login')).'">Log in here</a></p>'
                 .'<p>Please change your password after first login.</p>',
         );
     }

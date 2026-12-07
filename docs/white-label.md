@@ -5,8 +5,8 @@ address. Settings are under **White label** in the sidebar (`/reseller/white-lab
 
 ## Who gets it
 
-Off for every account by default. No purchase, bundle or reseller licence includes it. A platform
-admin (who always has it) switches it on in **Admin → Users**: tick **White label** under *Licenses*,
+Off by default. Buying JVZoo product 467205 switches it on; a reseller licence or the older Bundle
+does not. A platform admin (who always has it) can also switch it on in **Admin → Users**: tick **White label** under *Licenses*,
 select several rows and press **Enable white label**, or use the **White label** button beside
 *New user* to turn it on or off for every account at once. Switching it off closes the settings page and
 stops the account's domain at once; the saved branding is kept.

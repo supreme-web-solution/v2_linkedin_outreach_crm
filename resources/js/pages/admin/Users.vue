@@ -71,6 +71,12 @@ const entitlementNames: Record<string, string> = {
     ProfitMultiplier: 'Profit Multiplier',
     AiCalling: 'AI Calling',
     WhiteLabel: 'White label',
+    WhiteLabelLicense: 'White-Label Enterprise License',
+    AffiliateOffers: '30 Proven Affiliate Offers',
+    FeatureRequest: 'New Feature Request Privilege',
+    VipSession: 'VIP Campaign Activation Session',
+    BlueprintVault: 'Campaign Blueprint Vault',
+    DfyAgencyAccelerator: 'DFY Agency Accelerator',
 };
 
 function entitlementName(key: string): string {
