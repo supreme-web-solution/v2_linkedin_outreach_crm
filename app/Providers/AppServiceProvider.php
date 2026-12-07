@@ -29,6 +29,9 @@ class AppServiceProvider extends ServiceProvider
             \App\V2\Voice\VoiceProviderInterface::class,
             \App\V2\Voice\Providers\RetellVoiceProvider::class,
         );
+
+        // One brand per request or job.
+        $this->app->scoped(\App\V2\WhiteLabel\BrandContext::class);
     }
 
     /**
@@ -45,6 +48,31 @@ class AppServiceProvider extends ServiceProvider
         $this->configureSeoDefaults();
         $this->configureAiFailoverLogging();
         $this->recordErrorsForAdmins();
+        $this->configureWhiteLabel();
+    }
+
+    /** Queued work and outgoing email keep the brand they belong to. */
+    private function configureWhiteLabel(): void
+    {
+        \Illuminate\Support\Facades\Context::hydrated(
+            fn () => app(\App\V2\WhiteLabel\BrandContext::class)->restoreFromContext()
+        );
+
+        // The sending address stays the platform's (it is the one that can send); the name is the brand's.
+        Event::listen(\Illuminate\Mail\Events\MessageSending::class, function ($event): void {
+            $brand = app(\App\V2\WhiteLabel\BrandContext::class)->current();
+            $from = $event->message->getFrom()[0] ?? null;
+
+            if (! $brand || ! $from) {
+                return;
+            }
+
+            $event->message->from(new \Symfony\Component\Mime\Address($from->getAddress(), $brand->brand_name));
+
+            if ($brand->support_email && $event->message->getReplyTo() === []) {
+                $event->message->replyTo($brand->support_email);
+            }
+        });
     }
 
     /** Failed calls to outside services and logged errors feed the admin error log. */

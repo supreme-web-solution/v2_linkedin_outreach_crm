@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Middleware\EnsureBrandMember;
 use App\Http\Middleware\EnsureWorkspace;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\ResolveBrand;
 use App\Http\Middleware\ResolveViteAssets;
 use App\Http\Middleware\SetRequestRootUrl;
 use App\V2\Integrations\Unipile\UnipileException;
@@ -20,7 +22,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        // X-Forwarded-Host is not trusted outside local development: the Host header picks the brand.
+        $headers = Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO;
+        if (env('APP_ENV') === 'local') {
+            $headers |= Request::HEADER_X_FORWARDED_HOST;
+        }
+        $middleware->trustProxies(at: '*', headers: $headers);
+        $middleware->append(ResolveBrand::class);
 
         $middleware->web(prepend: [
             SetRequestRootUrl::class,
@@ -30,6 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
         $middleware->web(append: [
+            EnsureBrandMember::class,
             EnsureWorkspace::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,

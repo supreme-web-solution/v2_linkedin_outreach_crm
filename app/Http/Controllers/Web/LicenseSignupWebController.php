@@ -4,11 +4,14 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\V2Product;
+use App\Models\V2ProductTransaction;
 use App\V2\Services\AuthPageSeoService;
 use App\V2\Services\EntitlementService;
 use App\V2\Services\UserBootstrapService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -69,22 +72,29 @@ class LicenseSignupWebController extends Controller
         ]);
 
         $user = User::query()->where('email', $data['email'])->first();
+        $bought = $this->purchased($user, $data['email'], $entitlements);
 
-        if ($user) {
-            $user->forceFill([
-                'name' => $data['name'],
-                'password' => bcrypt($data['password']),
-            ])->save();
-        } else {
-            $user = User::create([
-                'name' => $data['name'],
-                'email' => $data['email'],
-                'password' => bcrypt($data['password']),
-                'created_by' => 1,
+        if ($bought === []) {
+            throw ValidationException::withMessages([
+                'email' => 'We could not find a purchase for this email. Use the email you paid with; a new purchase can take a few minutes to show.',
             ]);
         }
 
-        $this->entitlements->grant($user, $entitlements);
+        // This form is public: it must never touch an account the visitor has not signed in to.
+        if ($user && ! $request->user()?->is($user)) {
+            throw ValidationException::withMessages([
+                'email' => 'Your account is already set up. Log in with the details we emailed you, or use "Forgot your password?".',
+            ]);
+        }
+
+        $user ??= User::create([
+            'name' => $data['name'],
+            'email' => $data['email'],
+            'password' => bcrypt($data['password']),
+            'created_by' => 1,
+        ]);
+
+        $this->entitlements->grant($user, $bought);
         $this->bootstrap->ensurePersonalOrganization($user);
 
         if ($request->user()?->is($user)) {
@@ -92,5 +102,33 @@ class LicenseSignupWebController extends Controller
         }
 
         return redirect()->route('login')->with('success', $message);
+    }
+
+    /**
+     * What recorded, un-refunded JVZoo sales entitle this person to, limited to what the page offers.
+     *
+     * @param list<string> $offered
+     * @return list<string>
+     */
+    private function purchased(?User $user, string $email, array $offered): array
+    {
+        $transactions = V2ProductTransaction::query()
+            ->when(
+                $user,
+                fn ($query) => $query->where('user_id', $user->id),
+                fn ($query) => $query->where('payload->ccustemail', $email),
+            )
+            ->get(['product_id', 'transaction_id', 'transaction_type']);
+
+        $refunded = $transactions->where('transaction_type', 'RFND')->pluck('transaction_id');
+        $productIds = $transactions->where('transaction_type', 'SALE')
+            ->whereNotIn('transaction_id', $refunded)
+            ->pluck('product_id');
+
+        $entitlements = V2Product::query()->whereIn('product_id', $productIds)->get()
+            ->flatMap(fn (V2Product $product) => $product->entitlements ?? [])
+            ->all();
+
+        return array_values(array_intersect($offered, $entitlements));
     }
 }

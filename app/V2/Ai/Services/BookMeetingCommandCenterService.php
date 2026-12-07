@@ -95,7 +95,7 @@ class BookMeetingCommandCenterService
         $token = $this->calendar->ensureBookingToken($call);
         $bookingUrl = $manualUrl !== ''
             ? $manualUrl
-            : $this->calendar->publicBookingUrl($token);
+            : $this->calendar->publicBookingUrl($token, $user);
         $senderName = SenderIdentity::displayName($user, $organizationId);
         $draft = $this->buildRecipientFacingDraft(
             $inbox,

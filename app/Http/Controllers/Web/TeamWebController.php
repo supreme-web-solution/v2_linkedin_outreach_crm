@@ -115,7 +115,7 @@ class TeamWebController extends Controller
             $organization = V2Organization::find($orgId);
             if ($organization) {
                 try {
-                    Mail::to($invite->invitee_email)->send(new TeamInviteMail($invite, $user, $organization));
+                    app(\App\V2\WhiteLabel\BrandContext::class)->runFor($user, fn () => Mail::to($invite->invitee_email)->send(new TeamInviteMail($invite, $user, $organization)));
                 } catch (\Throwable $e) {
                     Log::warning('Team invite email failed', ['error' => $e->getMessage(), 'invite_id' => $invite->id]);
                 }
@@ -219,7 +219,7 @@ class TeamWebController extends Controller
         $organization = V2Organization::find($orgId);
         if ($organization) {
             try {
-                Mail::to($invite->invitee_email)->send(new TeamInviteMail($invite, $user, $organization));
+                app(\App\V2\WhiteLabel\BrandContext::class)->runFor($user, fn () => Mail::to($invite->invitee_email)->send(new TeamInviteMail($invite, $user, $organization)));
             } catch (\Throwable $e) {
                 Log::warning('Team invite resend failed', ['error' => $e->getMessage()]);
 

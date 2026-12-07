@@ -131,3 +131,46 @@ Artisan::command('voice:grant-credits {organization} {credits} {--note=Manual gr
     $credits->grant($org, (float) $this->argument('credits'), (string) $this->option('note'), 'adjustment');
     $this->info('Balance for org '.$org.': '.$credits->balance($org));
 })->purpose('Grant AI calling credits to an organization (until self-serve purchase exists)');
+
+Artisan::command('whitelabel:refresh-domains', function (\App\V2\WhiteLabel\DomainService $domains) {
+    if (! $domains->available()) {
+        return;
+    }
+
+    // Confirmed domains whose certificate is not ready yet. Oldest check first.
+    \App\Models\WhiteLabel::query()
+        ->whereNotNull('verified_domain')
+        ->where(fn ($query) => $query
+            ->whereNull('cloudflare_status')->orWhere('cloudflare_status', '!=', 'active')
+            ->orWhereNull('cloudflare_ssl_status')->orWhere('cloudflare_ssl_status', '!=', 'active'))
+        ->orderBy('domain_checked_at')
+        ->limit(50)
+        ->get()
+        ->each(fn ($brand) => $domains->check($brand));
+})->purpose('Refresh white-label domains that are still getting their certificate');
+
+Schedule::command('whitelabel:refresh-domains')->everyFiveMinutes()->withoutOverlapping();
+
+Artisan::command('whitelabel:local-domain {email} {host=brand.localhost}', function () {
+    if (! app()->isLocal()) {
+        $this->error('For local development only.');
+
+        return 1;
+    }
+
+    $user = \App\Models\User::query()->where('email', $this->argument('email'))->firstOrFail();
+    $host = strtolower((string) $this->argument('host'));
+    abort_unless(str_ends_with($host, '.localhost'), 422, 'Use a name ending in .localhost');
+
+    $brand = \App\Models\WhiteLabel::query()->firstOrNew(['owner_user_id' => $user->id]);
+    $brand->brand_name ??= 'Acme';
+    $brand->forceFill(['domain' => $host, 'verified_domain' => $host, 'domain_verified_at' => now()])->save();
+
+    $this->info('Open '.$brand->url('login'));
+})->purpose('Point a *.localhost name at an account\'s brand, without DNS');
+
+Artisan::command('whitelabel:release {domain}', function (\App\V2\WhiteLabel\DomainService $domains) {
+    $brand = \App\Models\WhiteLabel::query()->where('verified_domain', strtolower((string) $this->argument('domain')))->firstOrFail();
+    $domains->remove($brand);
+    $this->info('Released.');
+})->purpose('Disconnect a domain from the account that holds it (support use)');

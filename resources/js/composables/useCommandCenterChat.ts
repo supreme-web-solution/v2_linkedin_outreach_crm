@@ -164,7 +164,7 @@ export function resetCommandCenterChatSession(): void {
 function welcomeMessage(name?: string): CommandCenterChatMessage {
     return {
         role: 'assistant',
-        content: `Hi — I'm ${name ?? settings.value.employee_name}, your SociFusion Command Center.\nTell me what you want to accomplish (same thread as WhatsApp once linked).`,
+        content: `Hi — I'm ${name ?? settings.value.employee_name}, your ${document.documentElement.dataset.appName || 'SociFusion'} Command Center.\nTell me what you want to accomplish (same thread as WhatsApp once linked).`,
     };
 }
 
@@ -871,7 +871,7 @@ async function clearChat(): Promise<boolean> {
             : [
                   {
                       role: 'assistant',
-                      content: `Hi — I'm ${settings.value.employee_name}, your SociFusion Command Center.\nFresh thread started.`,
+                      content: `Hi — I'm ${settings.value.employee_name}, your ${document.documentElement.dataset.appName || 'SociFusion'} Command Center.\nFresh thread started.`,
                   },
               ];
 

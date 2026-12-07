@@ -1,12 +1,21 @@
 <script setup lang="ts">
-import { Link } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
 import { CalendarCheck, Eye, MessageCircle, UserCheck } from '@lucide/vue';
+import { computed } from 'vue';
+import { useBrand } from '@/composables/useBrand';
 import { home } from '@/routes';
 
-defineProps<{
+const props = defineProps<{
     title?: string;
     description?: string;
 }>();
+
+const page = usePage();
+const { brand, logoUrl, isCustom } = useBrand();
+const appName = computed(() => page.props.name as string);
+const isLogin = computed(() => page.component === 'auth/Login');
+const heading = computed(() => (isLogin.value && brand.value?.loginHeading) || props.title);
+const subheading = computed(() => (isLogin.value && brand.value?.loginText) || props.description);
 
 const activityFeed = [
     {
@@ -72,15 +81,18 @@ const activityFeed = [
                 class="flex flex-col items-center gap-3 font-medium"
             >
                 <div class="h-14 w-14 overflow-hidden rounded-2xl shadow-lg shadow-blue-600/25 ring-1 ring-inset ring-white/25">
-                    <img src="/images/brand/app-logo.png" alt="" class="h-full w-full object-cover" />
+                    <img v-if="logoUrl" :src="logoUrl" :alt="appName" class="h-full w-full object-contain" />
+                    <span v-else-if="isCustom" class="flex h-full w-full items-center justify-center bg-primary text-2xl font-semibold text-primary-foreground">{{ appName.charAt(0).toUpperCase() }}</span>
+                    <img v-else src="/images/brand/app-logo.png" alt="" class="h-full w-full object-cover" />
                 </div>
-                <span class="sr-only">{{ title }}</span>
+                <span v-if="isCustom" class="text-base font-semibold text-slate-900 dark:text-white">{{ appName }}</span>
+                <span v-else class="sr-only">{{ title }}</span>
             </Link>
 
             <!-- Wide "stage": chips live in the side gutters here so they never sit under the card -->
             <div class="relative w-full max-w-sm xl:w-[58rem] xl:max-w-none">
                 <div
-                    v-for="event in activityFeed"
+                    v-for="event in isCustom ? [] : activityFeed"
                     :key="event.name"
                     :class="['pointer-events-none absolute z-0 hidden w-64 xl:block', event.position]"
                 >
@@ -117,14 +129,22 @@ const activityFeed = [
                 >
                     <div class="mb-6 space-y-1.5 text-center">
                         <h1 class="text-xl font-semibold text-slate-900 dark:text-white">
-                            {{ title }}
+                            {{ heading }}
                         </h1>
                         <p class="text-sm text-muted-foreground">
-                            {{ description }}
+                            {{ subheading }}
                         </p>
                     </div>
                     <slot />
                 </div>
+            </div>
+
+            <div v-if="brand && (brand.supportEmail || brand.poweredBy)" class="space-y-1 text-center text-xs text-muted-foreground">
+                <p v-if="brand.supportEmail">
+                    Need help?
+                    <a :href="`mailto:${brand.supportEmail}`" class="underline underline-offset-2">{{ brand.supportEmail }}</a>
+                </p>
+                <p v-if="brand.poweredBy">Powered by {{ brand.poweredBy }}</p>
             </div>
         </div>
     </div>

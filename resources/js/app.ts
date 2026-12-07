@@ -5,7 +5,11 @@ import AuthLayout from '@/layouts/AuthLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
 import { initializeFlashToast } from '@/lib/flashToast';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Socifusion';
+// The server sets the name, which differs on a white-label domain.
+const appName =
+    (typeof document !== 'undefined' && document.documentElement.dataset.appName) ||
+    import.meta.env.VITE_APP_NAME ||
+    'Socifusion';
 
 createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),

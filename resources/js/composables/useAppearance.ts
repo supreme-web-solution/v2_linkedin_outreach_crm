@@ -64,10 +64,14 @@ const prefersDark = (): boolean => {
     return window.matchMedia('(prefers-color-scheme: dark)').matches;
 };
 
+/** What visitors get before they choose: a white-label brand can set it. */
+const defaultAppearance = (): Appearance =>
+    (document.documentElement.dataset.defaultAppearance as Appearance) || 'system';
+
 const handleSystemThemeChange = () => {
     const currentAppearance = getStoredAppearance();
 
-    updateTheme(currentAppearance || 'system');
+    updateTheme(currentAppearance || defaultAppearance());
 };
 
 export function initializeTheme(): void {
@@ -77,7 +81,7 @@ export function initializeTheme(): void {
 
     // Initialize theme from saved preference or default to system...
     const savedAppearance = getStoredAppearance();
-    updateTheme(savedAppearance || 'system');
+    updateTheme(savedAppearance || defaultAppearance());
 
     // Set up system theme change listener...
     mediaQuery()?.addEventListener('change', handleSystemThemeChange);

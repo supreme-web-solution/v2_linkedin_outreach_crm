@@ -21,7 +21,11 @@ class AuthPageSeoService
         $description = $overrides['description']
             ?? 'LinkedIn outreach, multi-channel campaigns, call scheduling, and lead management — all in one workspace.';
         $path = $overrides['path'] ?? $request->path();
-        $image = $overrides['image'] ?? URL::asset('images/seo/auth-og.png');
+        $brand = app(\App\V2\WhiteLabel\BrandContext::class)->current();
+        // The default share image shows the platform's name.
+        $image = $overrides['image'] ?? ($brand
+            ? URL::to($brand->assetUrl('logo') ?? '/favicon.ico')
+            : URL::asset('images/seo/auth-og.png'));
         $imageAlt = $overrides['imageAlt'] ?? 'Sign in to your outreach workspace';
 
         seo()

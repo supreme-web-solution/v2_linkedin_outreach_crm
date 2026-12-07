@@ -36,9 +36,9 @@ class CallCalendarService
         return Str::random(48);
     }
 
-    public function publicBookingUrl(string $token): string
+    public function publicBookingUrl(string $token, ?User $user = null): string
     {
-        return url('/book/'.$token);
+        return app(\App\V2\WhiteLabel\BrandContext::class)->urlFor($user, '/book/'.$token);
     }
 
     /**
@@ -51,7 +51,7 @@ class CallCalendarService
         $useAppLink = ($settings['use_app_booking_link'] ?? true) !== false;
 
         if ($useAppLink && $this->isAvailable($user->id)) {
-            return $this->publicBookingUrl($bookingToken);
+            return $this->publicBookingUrl($bookingToken, $user);
         }
 
         return trim((string) ($settings['calendar_url'] ?? ''));
@@ -1125,7 +1125,7 @@ class CallCalendarService
         $prospectEmail = $this->prospectEmailForCall($call);
 
         try {
-            Mail::to($ownerEmail)->send(new CallBookedOwnerMail($user, $call, $prospectEmail));
+            app(\App\V2\WhiteLabel\BrandContext::class)->runFor($user, fn () => Mail::to($ownerEmail)->send(new CallBookedOwnerMail($user, $call, $prospectEmail)));
         } catch (\Throwable $e) {
             Log::warning('[CallCalendar] owner booking email failed', [
                 'call_id' => $call->id,

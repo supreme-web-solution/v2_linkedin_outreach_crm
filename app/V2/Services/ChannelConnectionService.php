@@ -111,7 +111,7 @@ class ChannelConnectionService
             'organization_id' => $orgId,
             'success_redirect_url' => $base.$successPath,
             'failure_redirect_url' => $base.$failPath,
-            'notify_url' => $base.(string) config('services.unipile.webhook_callback_path', '/unipile/callback'),
+            'notify_url' => app(\App\V2\WhiteLabel\BrandContext::class)->callbackBaseUrl($request).(string) config('services.unipile.webhook_callback_path', '/unipile/callback'),
         ];
 
         $existing = V2IntegrationAccount::query()

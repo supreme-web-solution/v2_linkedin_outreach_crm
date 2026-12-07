@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import { Info } from '@lucide/vue';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -10,6 +11,7 @@ export type ActionQuotaSnapshot = {
     unlimited: boolean;
 };
 
+const appName = usePage().props.name as string;
 const props = withDefaults(defineProps<{
     /** invite = noted-invite tip; action = general LinkedIn pacing for any step */
     variant?: 'invite' | 'action';
@@ -47,7 +49,7 @@ const tooltipText = computed(() => {
         const parts: string[] = [];
         if (props.quota && !props.quota.unlimited && props.quota.limit > 0) {
             parts.push(
-                `SociFusion caps connection invites at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left today). Anyone past that cap stays in the sequence and continues automatically the next day — they are not dropped.`,
+                `${appName} caps connection invites at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left today). Anyone past that cap stays in the sequence and continues automatically the next day — they are not dropped.`,
             );
         } else {
             parts.push('Anyone past today’s invite limit stays queued and continues automatically later — not dropped.');
@@ -58,7 +60,7 @@ const tooltipText = computed(() => {
         return parts.join(' ');
     }
     if (props.quota && !props.quota.unlimited && props.quota.limit > 0) {
-        return `SociFusion caps LinkedIn messages at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left). Anyone past the cap stays queued for the next day — not lost. LinkedIn may also pause sending; we retry when it’s safe.`;
+        return `${appName} caps LinkedIn messages at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left). Anyone past the cap stays queued for the next day — not lost. LinkedIn may also pause sending; we retry when it’s safe.`;
     }
     return 'LinkedIn limits how fast invites, messages, profile views, endorsements, and likes can run. When that happens we pause and retry later — that is LinkedIn’s rule.';
 });

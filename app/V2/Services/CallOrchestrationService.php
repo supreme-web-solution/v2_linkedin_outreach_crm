@@ -1325,12 +1325,12 @@ class CallOrchestrationService
             : null;
 
         try {
-            Mail::to($prospectEmail)->send(new CallReminderProspectMail(
+            app(\App\V2\WhiteLabel\BrandContext::class)->runFor($host, fn () => Mail::to($prospectEmail)->send(new CallReminderProspectMail(
                 $prospectName,
                 $hostName,
                 $text,
                 $scheduledLabel,
-            ));
+            )));
         } catch (\Throwable $e) {
             Log::warning('[CallReminder] prospect email failed', [
                 'reminder_id' => $reminder->id,

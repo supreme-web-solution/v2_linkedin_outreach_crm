@@ -91,7 +91,7 @@ class VoiceNumberService
         $this->assertRoom($organizationId, '', $waiting);
 
         return $this->zernio->idCheckLink($country, 'org'.$organizationId.'-id-'.Str::lower(Str::random(12)), $returnUrl, array_filter([
-            'companyName' => (string) config('app.name'),
+            'companyName' => app(\App\V2\WhiteLabel\BrandContext::class)->platformName(),
             // The page can only show a logo it is able to fetch.
             'logoUrl' => str_starts_with($logo = asset('images/brand/app-logo.png'), 'https://') ? $logo : null,
         ]));

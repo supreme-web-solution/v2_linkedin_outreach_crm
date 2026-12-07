@@ -64,25 +64,25 @@ function onOpenChange(next: boolean) {
 
             <div class="space-y-3 text-sm text-foreground/90">
                 <p v-if="variant === 'campaigns'">
-                    SociFusion sends invites and messages through
+                    {{ $page.props.name }} sends invites and messages through
                     <strong class="font-medium">your LinkedIn account</strong>.
                     Daily/weekly caps and temporary pauses come from
                     <strong class="font-medium">LinkedIn</strong>
-                    — not from SociFusion.
+                    — not from {{ $page.props.name }}.
                 </p>
                 <p v-else>
-                    SociFusion sends through
+                    {{ $page.props.name }} sends through
                     <strong class="font-medium">your connected accounts</strong>
                     (LinkedIn, email, WhatsApp, Instagram, Telegram, and so on).
                     Caps and temporary pauses come from
                     <strong class="font-medium">those platforms</strong>
-                    (e.g. LinkedIn, Gmail, WhatsApp) — not from SociFusion.
+                    (e.g. LinkedIn, Gmail, WhatsApp) — not from {{ $page.props.name }}.
                 </p>
 
                 <ul class="space-y-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-[13px] leading-relaxed text-muted-foreground">
                     <li v-if="variant === 'campaigns'">
                         <span class="font-medium text-foreground">Invites &amp; messages</span>
-                        — SociFusion applies your daily invite/message caps from settings. Anyone past the cap stays in the sequence and continues the next day — not dropped. LinkedIn also limits noted invites to about 5/day.
+                        — {{ $page.props.name }} applies your daily invite/message caps from settings. Anyone past the cap stays in the sequence and continues the next day — not dropped. LinkedIn also limits noted invites to about 5/day.
                     </li>
                     <li v-else>
                         <span class="font-medium text-foreground">Each channel has its own limits</span>

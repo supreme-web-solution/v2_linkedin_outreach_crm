@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { Head, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { useBrand } from '@/composables/useBrand';
 
 defineOptions({ layout: null });
 
 const page = usePage();
 const appName = computed(() => (page.props.name as string) || 'Socifusion');
+const { brand, logoUrl, isCustom } = useBrand();
+// On a white-label domain the policy names that brand and its own contact, not ours.
+const website = computed(() => (isCustom.value ? window.location.origin : 'https://socifusion.com'));
+const websiteLabel = computed(() => (isCustom.value ? window.location.host : 'socifusion.com'));
+const contactEmail = computed(() => (isCustom.value ? brand.value?.supportEmail : 'privacy@socifusion.com'));
 const lastUpdated = 'August 4, 2026';
 </script>
 
@@ -22,7 +28,7 @@ const lastUpdated = 'August 4, 2026';
         <header class="border-b border-slate-200/80 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-900/80">
             <div class="mx-auto flex max-w-3xl items-center gap-3 px-5 py-5 sm:px-6">
                 <div class="h-9 w-9 overflow-hidden rounded-xl ring-1 ring-slate-200 dark:ring-slate-700">
-                    <img src="/images/brand/app-logo.png" :alt="appName" class="h-full w-full object-cover" />
+                    <img v-if="logoUrl || !isCustom" :src="logoUrl ?? '/images/brand/app-logo.png'" :alt="appName" class="h-full w-full object-contain" />
                 </div>
                 <div>
                     <p class="text-sm font-semibold tracking-tight">{{ appName }}</p>
@@ -42,7 +48,7 @@ const lastUpdated = 'August 4, 2026';
                         {{ appName }} (“we,” “us,” or “our”) provides a CRM and browser extension that help users manage
                         LinkedIn and multi-channel outreach, audiences, campaigns, messaging, and related sales workflows
                         (the “Services”), including our website at
-                        <a href="https://socifusion.com" class="text-blue-600 underline underline-offset-2 dark:text-blue-400">socifusion.com</a>
+                        <a :href="website" class="text-blue-600 underline underline-offset-2 dark:text-blue-400">{{ websiteLabel }}</a>
                         and the {{ appName }} Chrome extension.
                     </p>
                     <p>
@@ -90,7 +96,7 @@ const lastUpdated = 'August 4, 2026';
                         <li>Page context on LinkedIn when you use extension features on that site</li>
                     </ul>
                     <p>
-                        The extension communicates with our CRM API at socifusion.com (and related app domains) to sync
+                        The extension communicates with our CRM API at {{ websiteLabel }} (and related app domains) to sync
                         your workspaces, audiences, campaigns, and account settings.
                     </p>
 
@@ -253,9 +259,9 @@ const lastUpdated = 'August 4, 2026';
                     <p>
                         <span class="font-medium text-slate-900 dark:text-slate-100">{{ appName }}</span><br />
                         Email:
-                        <a href="mailto:privacy@socifusion.com" class="text-blue-600 underline underline-offset-2 dark:text-blue-400">privacy@socifusion.com</a><br />
+                        <template v-if="contactEmail"><a :href="`mailto:${contactEmail}`" class="text-blue-600 underline underline-offset-2 dark:text-blue-400">{{ contactEmail }}</a><br /></template>
                         Website:
-                        <a href="https://socifusion.com" class="text-blue-600 underline underline-offset-2 dark:text-blue-400">https://socifusion.com</a>
+                        <a :href="website" class="text-blue-600 underline underline-offset-2 dark:text-blue-400">{{ website }}</a>
                     </p>
                 </section>
             </div>

@@ -94,8 +94,8 @@ class SociFusionAgent implements Agent, Conversational, HasTools
             $this->context->organizationId,
         );
 
-        return str_replace('{employee_name}', $name, $template)
-            ."\n\nYou are the SociFusion AI Sales Command Center — one brain for web and WhatsApp."
+        return str_replace(['{employee_name}', 'SociFusion'], [$name, (string) config('app.name')], $template)
+            ."\n\nYou are the ".config('app.name')." AI Sales Command Center — one brain for web and WhatsApp."
             ."\n{$extra}"
             ."\n{$surface}"
             ."\nChannels: {$channels}"

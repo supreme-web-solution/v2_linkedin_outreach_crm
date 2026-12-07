@@ -99,6 +99,7 @@ export { default as Monitor } from '@lucide/vue/dist/esm/icons/monitor.mjs';
 export { default as Moon } from '@lucide/vue/dist/esm/icons/moon.mjs';
 export { default as OctagonAlert } from '@lucide/vue/dist/esm/icons/octagon-alert.mjs';
 export { default as OctagonXIcon } from '@lucide/vue/dist/esm/icons/octagon-x.mjs';
+export { default as Palette } from '@lucide/vue/dist/esm/icons/palette.mjs';
 export { default as PanelLeftClose } from '@lucide/vue/dist/esm/icons/panel-left-close.mjs';
 export { default as PanelLeftOpen } from '@lucide/vue/dist/esm/icons/panel-left-open.mjs';
 export { default as Paperclip } from '@lucide/vue/dist/esm/icons/paperclip.mjs';

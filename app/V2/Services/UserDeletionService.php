@@ -24,7 +24,10 @@ use App\Models\V2OrganizationUser;
 use App\Models\V2ProductTransaction;
 use App\Models\V2TeamInvite;
 use App\Models\V2UserActivity;
+use App\Models\WhiteLabel;
+use App\V2\WhiteLabel\DomainService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 class UserDeletionService
 {
@@ -65,6 +68,12 @@ class UserDeletionService
             V2ProductTransaction::query()->where('user_id', $userId)->delete();
 
             User::query()->where('created_by', $userId)->update(['created_by' => null]);
+
+            if ($brand = WhiteLabel::query()->where('owner_user_id', $userId)->first()) {
+                app(DomainService::class)->release($brand);
+                Storage::disk('local')->deleteDirectory("white-label/{$brand->id}");
+                $brand->delete();
+            }
 
             $user->delete();
         });

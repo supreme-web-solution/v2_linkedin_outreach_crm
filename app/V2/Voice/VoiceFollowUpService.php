@@ -60,7 +60,7 @@ class VoiceFollowUpService
             $owner = User::query()->find($session->ownerId());
             $zone = $owner ? app(CallOrchestrationService::class)->timezoneFor($owner) : (string) config('app.timezone');
             $when = $appointment->starts_at->setTimezone($zone)->format('l, F j \a\t g:i A T');
-            $this->once($session, 'confirmation_email', fn () => Mail::to($appointment->prospect_email)->send(new VoiceFollowUpMail(
+            $this->once($session, 'confirmation_email', fn () => app(\App\V2\WhiteLabel\BrandContext::class)->runFor($owner, fn () => Mail::to($appointment->prospect_email)->send(new VoiceFollowUpMail(
                 'Your appointment is confirmed',
                 'Hi '.($appointment->prospect_name ?: 'there').',',
                 array_values(array_filter([
@@ -68,7 +68,7 @@ class VoiceFollowUpService
                     $appointment->meeting_url ? 'Join link: '.$appointment->meeting_url : 'A calendar invitation will arrive separately.',
                     'If you need to change the time, just reply to this email.',
                 ])),
-            )));
+            ))));
         }
 
         $this->emailOwner($session);
@@ -86,7 +86,7 @@ class VoiceFollowUpService
         $appointment = VoiceAppointment::query()->where('call_session_id', $session->id)->first();
         $closed = in_array($outcome, ['opted_out', 'wrong_number'], true);
 
-        $this->once($session, 'owner_alert', fn () => Mail::to($owner->email)->send(new VoiceFollowUpMail(
+        $this->once($session, 'owner_alert', fn () => app(\App\V2\WhiteLabel\BrandContext::class)->runFor($owner, fn () => Mail::to($owner->email)->send(new VoiceFollowUpMail(
             match ($outcome) {
                 'appointment_booked' => 'AI call booked an appointment',
                 'appointment_requested' => 'AI call: appointment needs confirming',
@@ -110,7 +110,7 @@ class VoiceFollowUpService
                 'Review the call: '.url('/ai-calling/history'),
                 'To stop these emails, turn them off at the bottom of the AI Calling overview page.',
             ])),
-        )));
+        ))));
     }
 
     private function once(VoiceCallSession $session, string $key, callable $send): void

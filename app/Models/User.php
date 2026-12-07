@@ -3,7 +3,9 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\V2\WhiteLabel\BrandContext;
 use Database\Factories\UserFactory;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -53,6 +55,12 @@ class User extends Authenticatable implements PasskeyUser
             'entitlements' => 'array',
             'is_platform_admin' => 'boolean',
         ];
+    }
+
+    /** The reset link and email carry the person's own brand. */
+    public function sendPasswordResetNotification($token): void
+    {
+        app(BrandContext::class)->runFor($this, fn () => $this->notify(new ResetPassword($token)));
     }
 
     public function currentOrganization(): BelongsTo

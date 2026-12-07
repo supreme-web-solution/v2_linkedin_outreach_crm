@@ -7,7 +7,11 @@ use App\Http\Controllers\Web\AdminErrorLogWebController;
 use App\Http\Controllers\Web\AdminUsersWebController;
 use App\Http\Controllers\Web\AdminWebhookEventsWebController;
 use App\Http\Controllers\Web\ResellerUsersWebController;
+use App\Http\Controllers\Web\WhiteLabelWebController;
 use Illuminate\Support\Facades\Route;
+
+Route::get('brand-assets/{whiteLabel}/{kind}', [WhiteLabelWebController::class, 'asset'])
+    ->whereNumber('whiteLabel')->whereIn('kind', ['logo', 'favicon'])->name('brand-assets');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('admin/stop-impersonating', [AdminUsersWebController::class, 'stopImpersonating'])
@@ -39,5 +43,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('users', [ResellerUsersWebController::class, 'store'])->name('reseller.users.store');
         Route::put('users/{id}', [ResellerUsersWebController::class, 'update'])->whereNumber('id')->name('reseller.users.update');
         Route::delete('users/{id}', [ResellerUsersWebController::class, 'destroy'])->whereNumber('id')->name('reseller.users.destroy');
+
+        Route::get('white-label', [WhiteLabelWebController::class, 'edit'])->name('reseller.white-label');
+        Route::post('white-label', [WhiteLabelWebController::class, 'update'])->name('reseller.white-label.update');
+        Route::post('white-label/domain', [WhiteLabelWebController::class, 'storeDomain'])->middleware('throttle:10,1')->name('reseller.white-label.domain');
+        Route::post('white-label/domain/check', [WhiteLabelWebController::class, 'checkDomain'])->middleware('throttle:10,1')->name('reseller.white-label.domain.check');
+        Route::delete('white-label/domain', [WhiteLabelWebController::class, 'destroyDomain'])->name('reseller.white-label.domain.destroy');
     });
 });

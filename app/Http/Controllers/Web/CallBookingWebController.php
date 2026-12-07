@@ -7,6 +7,8 @@ use App\Models\User;
 use App\V2\Services\BookingPageSeoService;
 use App\V2\Services\CalendarBookingFailed;
 use App\V2\Services\CallCalendarService;
+use App\V2\WhiteLabel\BrandContext;
+use App\V2\WhiteLabel\BrandResolver;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,6 +34,10 @@ class CallBookingWebController extends Controller
         if (!$user || !$this->calendar->isAvailable($user->id)) {
             abort(404, 'Scheduling is not available for this link.');
         }
+
+        // One brand's domain never shows another account's booking page.
+        $brand = app(BrandContext::class)->current();
+        abort_if($brand && ! app(BrandResolver::class)->isMember($brand, $user), 404);
 
         if ($call->scheduled_call_at && $call->status === 'booked') {
             $this->bookingSeo->apply(

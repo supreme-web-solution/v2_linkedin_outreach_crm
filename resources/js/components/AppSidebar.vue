@@ -17,6 +17,7 @@ import {
     Lightbulb,
     Link2,
     Megaphone,
+    Palette,
     MessageSquare,
     Inbox,
     PenLine,
@@ -41,10 +42,12 @@ import {
     SidebarFooter,
     SidebarHeader,
 } from '@/components/ui/sidebar';
+import { useBrand } from '@/composables/useBrand';
 import { dashboard } from '@/routes';
 import type { NavGroup, NavItem } from '@/types';
 
 const page = usePage();
+const { brand } = useBrand();
 const entitlements = computed(() => (page.props.entitlements as string[]) ?? []);
 const isPlatformAdmin = computed(() => Boolean(page.props.isPlatformAdmin));
 const isReseller = computed(() => Boolean(page.props.isReseller));
@@ -138,6 +141,7 @@ const upgradeNavItems = computed<NavItem[]>(() => {
     const items: NavItem[] = [];
     if (isReseller.value) {
         items.push({ title: 'Reseller', href: '/reseller/users', icon: Users });
+        items.push({ title: 'White label', href: '/reseller/white-label', icon: Palette });
     }
     if (hasAny(['AffiliateCampaignVault', 'Bundle'])) {
         items.push({ title: 'Affiliate Campaign Vault', href: '/affiliate-campaign-vault', icon: Vault });
@@ -212,6 +216,10 @@ const footerNavItems: NavItem[] = [];
 
         <SidebarFooter class="border-t border-sidebar-border/50 p-3">
             <NavFooter :items="footerNavItems" />
+            <p v-if="brand && (brand.supportEmail || brand.poweredBy)" class="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+                <a v-if="brand.supportEmail" :href="`mailto:${brand.supportEmail}`" class="block truncate underline underline-offset-2">Get help</a>
+                <span v-if="brand.poweredBy" class="block truncate">Powered by {{ brand.poweredBy }}</span>
+            </p>
             <NavUser />
         </SidebarFooter>
     </Sidebar>

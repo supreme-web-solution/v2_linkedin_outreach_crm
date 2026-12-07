@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import { Info } from '@lucide/vue';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -11,6 +12,7 @@ export type ActionQuotaSnapshot = {
     at_limit?: boolean;
 };
 
+const appName = usePage().props.name as string;
 const props = withDefaults(defineProps<{
     channel?: string;
     /** invite = LinkedIn noted-invite tip; action = general platform pacing */
@@ -66,7 +68,7 @@ const tooltipText = computed(() => {
         const parts: string[] = [];
         if (props.quota && !props.quota.unlimited && props.quota.limit > 0) {
             parts.push(
-                `SociFusion caps connection invites at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left today). Anyone past that cap stays in the sequence and continues automatically the next day — they are not dropped.`,
+                `${appName} caps connection invites at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left today). Anyone past that cap stays in the sequence and continues automatically the next day — they are not dropped.`,
             );
         } else {
             parts.push('Anyone past today’s invite limit stays queued and continues automatically later — not dropped.');
@@ -81,7 +83,7 @@ const tooltipText = computed(() => {
         const pace = props.channel === 'instagram'
             ? 'Instagram DMs stay slow on purpose (hours between people, a small daily cap) so Meta does not treat the account as automated.'
             : `${platformLabel.value} may also pause sending; we retry when it’s safe.`;
-        return `SociFusion caps ${platformLabel.value} at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left). Anyone past the cap stays queued — not lost. ${pace}`;
+        return `${appName} caps ${platformLabel.value} at ${props.quota.limit}/day (${props.quota.used} used, ${props.quota.remaining} left). Anyone past the cap stays queued — not lost. ${pace}`;
     }
 
     return `${platformLabel.value} limits how fast messages and actions can go out. When that happens we pause and retry later — that is ${platformLabel.value}’s rule.`;

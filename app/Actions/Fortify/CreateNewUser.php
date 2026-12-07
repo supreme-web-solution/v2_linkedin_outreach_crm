@@ -7,7 +7,10 @@ use App\Concerns\ProfileValidationRules;
 use App\Models\User;
 use App\V2\Services\EntitlementService;
 use App\V2\Services\UserBootstrapService;
+use App\V2\WhiteLabel\BrandContext;
+use App\V2\WhiteLabel\BrandResolver;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
 
 class CreateNewUser implements CreatesNewUsers
@@ -25,6 +28,12 @@ class CreateNewUser implements CreatesNewUsers
             ...$this->profileRules(),
             'password' => $this->passwordRules(),
         ])->validate();
+
+        $brand = app(BrandContext::class)->current();
+
+        if ($brand && ! app(BrandResolver::class)->hasPendingInvite($brand, (string) $input['email'])) {
+            throw ValidationException::withMessages(['email' => 'You need an invitation to create an account here.']);
+        }
 
         $user = User::create([
             'name' => $input['name'],

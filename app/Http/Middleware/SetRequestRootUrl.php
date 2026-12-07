@@ -12,9 +12,18 @@ class SetRequestRootUrl
     public function handle(Request $request, Closure $next): Response
     {
         $root = $request->getSchemeAndHttpHost();
+        $scheme = $request->getScheme();
+
+        // In production a hostname we do not know never ends up in a link (password resets, invites).
+        $appUrl = rtrim((string) config('app.url'), '/');
+        if ($request->attributes->get('unknownHost') && app()->isProduction()
+            && str_contains((string) parse_url($appUrl, PHP_URL_HOST), '.')) {
+            $root = $appUrl;
+            $scheme = (string) parse_url($appUrl, PHP_URL_SCHEME);
+        }
 
         URL::forceRootUrl($root);
-        URL::forceScheme($request->getScheme());
+        URL::forceScheme($scheme);
 
         config([
             'session.secure' => $request->isSecure(),

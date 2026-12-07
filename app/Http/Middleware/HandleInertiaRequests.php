@@ -9,6 +9,7 @@ use App\V2\Services\ChannelConnectionService;
 use App\V2\Services\DailyEnrichmentQuotaService;
 use App\V2\Services\EntitlementService;
 use App\V2\Services\InboxUnreadService;
+use App\V2\WhiteLabel\BrandContext;
 use App\V2\Outreach\OutreachChannelRegistry;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -35,6 +36,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            'brand' => $this->brand(),
             'auth' => [
                 'user' => $user,
             ],
@@ -61,6 +63,25 @@ class HandleInertiaRequests extends Middleware
                 ? app(InboxUnreadService::class)->unreadCountForUserCached($user->id)
                 : 0,
         ];
+    }
+
+    /**
+     * Set only on a customer's own domain; null means the platform's usual look.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function brand(): ?array
+    {
+        $context = app(BrandContext::class);
+        $brand = $context->current();
+
+        return $brand ? [
+            'logoUrl' => $brand->assetUrl('logo'),
+            'supportEmail' => $brand->support_email,
+            'poweredBy' => $brand->hide_powered_by ? null : $context->platformName(),
+            'loginHeading' => $brand->login_heading,
+            'loginText' => $brand->login_text,
+        ] : null;
     }
 
     /**

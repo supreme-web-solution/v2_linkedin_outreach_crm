@@ -57,7 +57,7 @@ class LinkedInConnectionService
 
 
 
-        return $this->publicBaseUrl($request).(str_starts_with($path, '/') ? $path : '/'.$path);
+        return app(\App\V2\WhiteLabel\BrandContext::class)->callbackBaseUrl($request).(str_starts_with($path, '/') ? $path : '/'.$path);
 
     }
 
@@ -373,9 +373,9 @@ class LinkedInConnectionService
         }
 
         try {
-            Mail::raw($message, function ($mail) use ($email, $subject): void {
+            app(\App\V2\WhiteLabel\BrandContext::class)->runFor(\App\Models\User::find($account->user_id), fn () => Mail::raw($message, function ($mail) use ($email, $subject): void {
                 $mail->to($email)->subject($subject);
-            });
+            }));
         } catch (\Throwable $e) {
             Log::warning('[Integration] Reconnect email failed', [
                 'user_id' => $account->user_id,

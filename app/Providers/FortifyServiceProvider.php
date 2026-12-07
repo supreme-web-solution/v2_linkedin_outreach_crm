@@ -5,8 +5,11 @@ namespace App\Providers;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\V2\Services\AuthPageSeoService;
+use App\V2\WhiteLabel\BrandContext;
+use App\V2\WhiteLabel\BrandResolver;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -42,6 +45,27 @@ class FortifyServiceProvider extends ServiceProvider
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
         Fortify::createUsersUsing(CreateNewUser::class);
+
+        // A customer domain only signs in its own people.
+        Fortify::authenticateUsing(function (Request $request) {
+            $users = Auth::guard('web')->getProvider();
+            $credentials = $request->only(Fortify::username(), 'password');
+            $user = $users->retrieveByCredentials($credentials);
+
+            if (! $user || ! $users->validateCredentials($user, $credentials)) {
+                return null;
+            }
+
+            $brand = app(BrandContext::class)->current();
+
+            if ($brand && ! app(BrandResolver::class)->isMember($brand, $user)) {
+                return null;
+            }
+
+            $users->rehashPasswordIfRequired($user, $credentials);
+
+            return $user;
+        });
     }
 
     /**

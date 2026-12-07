@@ -10,11 +10,11 @@ Route::post('webhooks/jvzoo', [JvzooWebhookController::class, 'handle'])->name('
 Route::post('unipile/callback', [ProviderWebhookController::class, 'unipile'])->name('unipile.callback');
 
 Route::get('auth/fe', [LicenseSignupWebController::class, 'showFe'])->name('license.fe');
-Route::post('auth/fe', [LicenseSignupWebController::class, 'storeFe'])->name('license.fe.store');
+Route::post('auth/fe', [LicenseSignupWebController::class, 'storeFe'])->middleware('throttle:10,1')->name('license.fe.store');
 Route::get('auth/bundle-access', [LicenseSignupWebController::class, 'showBundle'])->name('license.bundle');
-Route::post('auth/bundle-access', [LicenseSignupWebController::class, 'storeBundle'])->name('license.bundle.store');
+Route::post('auth/bundle-access', [LicenseSignupWebController::class, 'storeBundle'])->middleware('throttle:10,1')->name('license.bundle.store');
 Route::get('create-reseller', [LicenseSignupWebController::class, 'showReseller'])->name('license.reseller');
-Route::post('auth/reseller-access', [LicenseSignupWebController::class, 'storeReseller'])->name('license.reseller.store');
+Route::post('auth/reseller-access', [LicenseSignupWebController::class, 'storeReseller'])->middleware('throttle:10,1')->name('license.reseller.store');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('entitlement:Bundle')->group(function () {
