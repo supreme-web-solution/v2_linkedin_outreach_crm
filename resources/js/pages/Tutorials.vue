@@ -14,21 +14,8 @@ interface Tutorial {
     featured?: boolean;
 }
 
-const tutorials: Tutorial[] = [
-    {
-        link: 'https://vimeo.com/1165389320',
-        label: 'IMPORTANT: Watch This First to Get Started the Right Way',
-        featured: true,
-    },
-    { link: 'https://vimeo.com/1165390082', label: 'Competitor Active Followers' },
-    { link: 'https://vimeo.com/1165390293', label: 'AI Content Creation' },
-    { link: 'https://vimeo.com/1165391485', label: 'Campaign' },
-    { link: 'https://vimeo.com/1165390834', label: 'Leads & AI Messages' },
-    {
-        link: 'https://mega.nz/file/kXcSTCzL#Kdn7OU8pRq0er_Bm1KOYj2TzeH1uE3eejrcl0p_q-Vs',
-        label: 'Extension Features',
-    },
-];
+// Add each video as { link, label }; set featured: true on the one to watch first.
+const tutorials: Tutorial[] = [];
 </script>
 
 <template>
@@ -42,7 +29,11 @@ const tutorials: Tutorial[] = [
             </p>
         </div>
 
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <p v-if="tutorials.length === 0" class="rounded-xl border border-border bg-card px-4 py-12 text-center text-sm text-muted-foreground">
+            New video tutorials are coming soon.
+        </p>
+
+        <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <a
                 v-for="tutorial in tutorials"
                 :key="tutorial.link"
