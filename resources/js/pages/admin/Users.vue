@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { Loader2, LogIn, Pencil, Plus, Search, Shield, Trash2, UserPlus, Users } from '@lucide/vue';
+import { Loader2, LogIn, Pencil, Plus, Search, Shield, Trash2, UserPlus, Users, Palette } from '@lucide/vue';
 import AppToolbarButton from '@/components/crm/AppToolbarButton.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -38,6 +38,8 @@ const props = defineProps<{
     };
     entitlementOptions: string[];
     filters: { email: string };
+    whiteLabelCount: number;
+    userCount: number;
 }>();
 
 const page = usePage();
@@ -100,6 +102,21 @@ function setWhiteLabel(enabled: boolean) {
     router.put('/admin/users/white-label', { user_ids: selectedIds.value, enabled }, {
         preserveScroll: true,
         onSuccess: () => (selectedIds.value = []),
+        onFinish: () => (bulkBusy.value = false),
+    });
+}
+
+const showEveryoneModal = ref(false);
+
+function setForEveryone(enabled: boolean) {
+    const question = enabled
+        ? `Turn white label ON for all ${props.userCount} accounts?`
+        : `Turn white label OFF for all ${props.userCount} accounts? Their custom domains stop working.`;
+    if (!confirm(question)) return;
+    bulkBusy.value = true;
+    router.put('/admin/users/white-label', { all: true, enabled }, {
+        preserveScroll: true,
+        onSuccess: () => (showEveryoneModal.value = false),
         onFinish: () => (bulkBusy.value = false),
     });
 }
@@ -202,9 +219,18 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
                     Platform-wide user administration, license assignment, and impersonation.
                 </p>
             </div>
-            <AppToolbarButton @click="openCreate">
-                <Plus class="h-4 w-4" /> New user
-            </AppToolbarButton>
+            <div class="flex flex-wrap items-center gap-2">
+                <button
+                    type="button"
+                    class="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:bg-muted/50"
+                    @click="showEveryoneModal = true"
+                >
+                    <Palette class="h-4 w-4" /> White label
+                </button>
+                <AppToolbarButton @click="openCreate">
+                    <Plus class="h-4 w-4" /> New user
+                </AppToolbarButton>
+            </div>
         </div>
 
         <p v-if="flashSuccess" class="rounded-xl border border-green-200 bg-green-50 px-4 py-2.5 text-sm text-green-800 dark:border-green-900/40 dark:bg-green-950/30 dark:text-green-300">
@@ -369,6 +395,36 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
             </div>
         </div>
     </div>
+
+    <Dialog v-model:open="showEveryoneModal">
+        <DialogContent class="sm:max-w-md">
+            <DialogHeader>
+                <DialogTitle>White label for all accounts</DialogTitle>
+                <DialogDescription>
+                    Switched on for {{ whiteLabelCount }} of {{ userCount }} accounts. Platform admins always have it.
+                </DialogDescription>
+            </DialogHeader>
+
+            <DialogFooter class="gap-2 pt-1">
+                <button
+                    type="button"
+                    class="rounded-xl border border-red-200 px-4 py-2 text-sm font-medium text-red-600 transition-colors hover:bg-red-50 disabled:opacity-60 dark:border-red-900/40 dark:hover:bg-red-950/30"
+                    :disabled="bulkBusy"
+                    @click="setForEveryone(false)"
+                >
+                    Turn off for everyone
+                </button>
+                <button
+                    type="button"
+                    class="rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
+                    :disabled="bulkBusy"
+                    @click="setForEveryone(true)"
+                >
+                    Turn on for everyone
+                </button>
+            </DialogFooter>
+        </DialogContent>
+    </Dialog>
 
     <!-- Create / edit user modal -->
     <Dialog v-model:open="showUserModal">

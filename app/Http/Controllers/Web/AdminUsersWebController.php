@@ -49,6 +49,8 @@ class AdminUsersWebController extends Controller
             'users' => $users,
             'entitlementOptions' => config('billing.entitlements', EntitlementService::ALL),
             'filters' => ['email' => $search],
+            'whiteLabelCount' => User::query()->whereJsonContains('entitlements', 'WhiteLabel')->count(),
+            'userCount' => User::query()->count(),
         ]);
     }
 
@@ -129,26 +131,32 @@ class AdminUsersWebController extends Controller
         return back()->with('success', 'Entitlements updated.');
     }
 
-    /** Switch white label on or off for several accounts, leaving their other licenses alone. */
+    /** Switch white label on or off for several accounts, or every account, leaving their other licenses alone. */
     public function setWhiteLabel(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'user_ids' => ['required', 'array', 'max:100'],
+            'all' => ['sometimes', 'boolean'],
+            'user_ids' => ['required_unless:all,true', 'array', 'max:100'],
             'user_ids.*' => ['integer', 'exists:users,id'],
             'enabled' => ['required', 'boolean'],
         ]);
 
-        $users = User::query()->whereIn('id', $data['user_ids'])->get();
-        foreach ($users as $user) {
-            $data['enabled']
-                ? $this->entitlements->grant($user, ['WhiteLabel'])
-                : $this->entitlements->revoke($user, ['WhiteLabel']);
-        }
-        $this->refreshBrands($users->modelKeys());
+        $count = 0;
+        User::query()
+            ->when(! ($data['all'] ?? false), fn ($query) => $query->whereIn('id', $data['user_ids']))
+            ->chunkById(200, function ($users) use ($data, &$count) {
+                foreach ($users as $user) {
+                    $data['enabled']
+                        ? $this->entitlements->grant($user, ['WhiteLabel'])
+                        : $this->entitlements->revoke($user, ['WhiteLabel']);
+                }
+                $this->refreshBrands($users->modelKeys());
+                $count += $users->count();
+            });
 
         $state = $data['enabled'] ? 'enabled' : 'disabled';
 
-        return back()->with('success', "White label {$state} for {$users->count()} ".Str::plural('account', $users->count()).'.');
+        return back()->with('success', "White label {$state} for {$count} ".Str::plural('account', $count).'.');
     }
 
     /** @param list<int> $userIds Drop cached hosts so a change in access applies at once. */

@@ -265,6 +265,26 @@ class DomainSetupTest extends WhiteLabelTestCase
         $this->get('https://app.acme.com/login')->assertSee('data-app-name="Platform"', false);
     }
 
+    public function test_admin_switches_every_account_at_once(): void
+    {
+        $admin = $this->account(['FE'], ['is_platform_admin' => true]);
+        $others = [$this->account(), $this->reseller()];
+
+        $this->actingAs($admin)->put('/admin/users/white-label', ['all' => true, 'enabled' => true])->assertSessionHasNoErrors();
+        foreach ($others as $user) {
+            $this->assertContains('WhiteLabel', $user->refresh()->entitlements);
+        }
+
+        $this->put('/admin/users/white-label', ['all' => true, 'enabled' => false]);
+        foreach ($others as $user) {
+            $this->assertNotContains('WhiteLabel', $user->refresh()->entitlements);
+        }
+        $this->get('/admin/users')->assertInertia(fn ($page) => $page->where('whiteLabelCount', 0)->where('userCount', 3));
+
+        // Without "all", a list of accounts is still required.
+        $this->put('/admin/users/white-label', ['enabled' => true])->assertSessionHasErrors('user_ids');
+    }
+
     public function test_admin_can_switch_it_on_from_the_licence_dialog(): void
     {
         $user = $this->account();
