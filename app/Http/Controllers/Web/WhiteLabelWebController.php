@@ -17,7 +17,7 @@ use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
-/** A reseller's own brand and domain. Everything acts on the signed-in account's record only. */
+/** An account's own brand and domain. Everything acts on the signed-in account's record only. */
 class WhiteLabelWebController extends Controller
 {
     public function __construct(private readonly DomainService $domains) {}

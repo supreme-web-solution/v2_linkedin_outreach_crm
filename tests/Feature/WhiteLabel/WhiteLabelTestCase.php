@@ -54,7 +54,7 @@ abstract class WhiteLabelTestCase extends TestCase
 
     protected function reseller(array $attributes = []): User
     {
-        return $this->account(['FE', 'Reseller'], $attributes);
+        return $this->account(['FE', 'WhiteLabel'], $attributes);
     }
 
     protected function brand(User $owner, string $domain = 'app.acme.com', array $attributes = []): WhiteLabel

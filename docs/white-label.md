@@ -1,14 +1,26 @@
 # White label
 
-A reseller (the `Reseller` or `Bundle` entitlement) can run the app under their own name, logo,
-colour and web address. Settings are under **Reseller → White label** (`/reseller/white-label`).
+An account with white label switched on can run the app under its own name, logo, colour and web
+address. Settings are under **White label** in the sidebar (`/reseller/white-label`).
+
+## Who gets it
+
+Off for every account by default. No purchase, bundle or reseller licence includes it. A platform
+admin (who always has it) switches it on in **Admin → Users**: tick **White label** under *Licenses*,
+or select several rows and press **Enable white label**. Switching it off closes the settings page and
+stops the account's domain at once; the saved branding is kept.
+
+White label does not grant reseller access: without it the account can invite teammates but cannot
+create client accounts.
 
 ## How it works
 
 - `ResolveBrand` runs on every request. If the `Host` is a verified customer domain, that brand is applied.
-- One brand per reseller account. Its users are the reseller, the accounts they created, the people in
+- One brand per account. Its users are the owner, the accounts they created, the people in
   those accounts' workspaces, and people they have invited. Nobody else can sign in on that domain.
-- On a customer domain these are closed (404): `api/*`, webhooks, `admin/*`, Horizon, the licence
+- On a platform admin's own brand domain, the admin pages work as usual. On anyone else's domain
+  `admin/*` and Horizon are closed and their links are hidden.
+- On any brand domain these are closed (404): `api/*`, webhooks, the licence
   signup pages and open registration (invited teammates can still register).
 - Emails, password reset links, booking links and team invites use the user's own brand and domain.
   The sending **address** stays yours; the sender **name** and reply-to are the brand's.
@@ -19,7 +31,8 @@ colour and web address. Settings are under **Reseller → White label** (`/resel
 Placeholders: `socifusion.com` is the zone; `FORGE_SERVER_IP` is the app server.
 
 1. **Move the zone to Cloudflare.** Copy every existing DNS record first (marketing site, mail records).
-2. **SSL/TLS mode:** *Full (strict)*. Never *Flexible*.
+2. **SSL/TLS mode:** *Full*. Never *Flexible*. Not *Full (strict)*: Cloudflare reaches the server using
+   the customer's hostname, which the server's certificate does not cover.
 3. **Enable Cloudflare for SaaS** (SSL/TLS → Custom Hostnames). A payment method is required; check
    Cloudflare's current free allowance and per-hostname price.
 4. **DNS records in your zone:**
@@ -32,15 +45,37 @@ Placeholders: `socifusion.com` is the zone; `FORGE_SERVER_IP` is the app server.
 5. **Fallback origin:** set `origin.socifusion.com` and wait for **Active**.
 6. **Forge:** add `origin.socifusion.com` as an alias of the app site and issue its certificate
    (a Cloudflare Origin certificate also works).
-7. **Nginx:** the app site must be the only `default_server`, so customer hostnames reach it. Forge's
-   catch-all site claims that by default and may reclaim it when Forge rewrites nginx:
+7. **Nginx and port:** customer hostnames need a `default_server`, and a server allows only one per
+   port. Choose the case that matches the server.
 
-   ```bash
-   sudo grep -Rn "default_server" /etc/nginx/sites-enabled/
-   ```
+   **Shared server (another app, such as MapMatic, is already `default_server` on 443).** Leave 443
+   alone and give this app port 8443:
 
-   Back up outside `sites-enabled`, remove `default_server` from the catch-all, add it to the app
-   site's `listen` lines, then `sudo nginx -t && sudo systemctl reload nginx`.
+   - Forge → this site → Nginx configuration, add inside the existing `server` block:
+
+     ```nginx
+     listen 8443 ssl default_server;
+     listen [::]:8443 ssl default_server;
+     ```
+
+   - Forge → Server → Network: allow port `8443`.
+   - `sudo nginx -t && sudo systemctl reload nginx`
+   - Cloudflare, in **this zone only** → Rules → Origin Rules → new rule, custom expression below,
+     then *Destination port → Rewrite to* `8443`:
+
+     ```text
+     (http.host ne "socifusion.com" and not ends_with(http.host, ".socifusion.com"))
+     ```
+
+   Cloudflare's documentation does not say that Origin Rules apply to custom hostnames. Connect one
+   test domain and confirm it opens this app (not the other one) before offering domains to customers.
+   If it opens the other app, host this app on its own server or give it a second IP address.
+
+   **Server with only this app.** Make the app site the only `default_server` on 443 (remove it from
+   Forge's catch-all, keeping any backup outside `sites-enabled`). No Origin Rule is needed.
+
+   Forge can rewrite nginx files; after certificate or site changes, re-check with
+   `sudo grep -Rn "default_server" /etc/nginx/sites-enabled/`.
 8. **API token** (My Profile → API Tokens): permission **Zone → SSL and Certificates → Edit**,
    limited to this zone.
 9. **Environment** on Forge, then deploy, migrate and `php artisan config:cache`:
@@ -56,7 +91,7 @@ Placeholders: `socifusion.com` is the zone; `FORGE_SERVER_IP` is the app server.
 
 10. The scheduler must be running: `whitelabel:refresh-domains` finishes certificates every 5 minutes.
 
-Until `WHITELABEL_CNAME_TARGET`, the token and the zone ID are all set, resellers can save branding but
+Until `WHITELABEL_CNAME_TARGET`, the token and the zone ID are all set, owners can save branding but
 the domain box says custom domains are not available yet.
 
 **Strict hosts.** In production, once the CNAME target is set, requests for unknown hostnames get a 404
@@ -80,6 +115,12 @@ Forge preview domain, a webhook registered elsewhere), add it to `WHITELABEL_APP
 
 If a domain's rightful owner finds it held by another account: `php artisan whitelabel:release app.acme.com`.
 
+## Admin: the domain list
+
+**Admin → Domains** shows every customer domain with its account and status (live, setting up security,
+waiting for records, white label off), with *Check now* and *Disconnect*. Hostnames registered in
+Cloudflare that no account uses are listed separately and can be deleted there.
+
 ## Test locally (no DNS, no Cloudflare)
 
 ```bash
@@ -89,7 +130,7 @@ php artisan serve
 ```
 
 Open `http://brand.localhost:8000/login` (Chrome and Edge resolve `*.localhost` themselves). The account
-needs the Reseller entitlement. Automated tests: `php artisan test tests/Feature/WhiteLabel` (Cloudflare
+needs white label switched on. Automated tests: `php artisan test tests/Feature/WhiteLabel` (Cloudflare
 and DNS are faked).
 
 ## Design choices and trade-offs

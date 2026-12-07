@@ -131,7 +131,14 @@ class BrandResolver
     {
         $owner = User::query()->find($brand->owner_user_id);
 
-        return $owner !== null && $this->entitlements->isReseller($owner);
+        return $owner !== null && $this->entitlements->canWhiteLabel($owner);
+    }
+
+    public function ownedByPlatformAdmin(WhiteLabel $brand): bool
+    {
+        $owner = User::query()->find($brand->owner_user_id);
+
+        return $owner !== null && $this->entitlements->isPlatformAdmin($owner);
     }
 
     /** @return list<int> */

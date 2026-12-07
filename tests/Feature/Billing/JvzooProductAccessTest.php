@@ -83,7 +83,7 @@ class JvzooProductAccessTest extends TestCase
 
         $this->actingAs($admin)->getJson("/admin/users/{$user->id}/permissions")
             ->assertOk()
-            ->assertJsonPath('options', [...self::FULL, 'AiCalling']);
+            ->assertJsonPath('options', [...self::FULL, 'AiCalling', 'WhiteLabel']);
 
         $this->actingAs($admin)->put('/admin/users/entitlements', [
             'user_id' => $user->id,

@@ -216,7 +216,7 @@ class DomainSetupTest extends WhiteLabelTestCase
         $this->post('/reseller/white-label/domain', ['domain' => 'app.acme.com'])->assertNotFound();
     }
 
-    public function test_only_resellers_manage_a_brand_and_only_their_own(): void
+    public function test_only_enabled_accounts_manage_a_brand_and_only_their_own(): void
     {
         $this->actingAs($this->account())->get('/reseller/white-label')->assertForbidden();
 
@@ -230,6 +230,49 @@ class DomainSetupTest extends WhiteLabelTestCase
 
         $this->assertSame('Acme', WhiteLabel::query()->where('owner_user_id', $first->id)->value('brand_name'));
         $this->assertSame('Second', WhiteLabel::query()->where('owner_user_id', $second->id)->value('brand_name'));
+    }
+
+    public function test_no_licence_includes_white_label(): void
+    {
+        foreach ([['FE'], ['FE', 'Reseller'], ['FE', 'Bundle', 'Reseller']] as $entitlements) {
+            $this->actingAs($this->account($entitlements))->get('/reseller/white-label')->assertForbidden();
+        }
+
+        $this->assertNotContains('WhiteLabel', array_merge(...array_values(config('billing.bundles'))));
+    }
+
+    public function test_admin_switches_white_label_on_and_off_for_many_accounts(): void
+    {
+        $admin = $this->account(['FE'], ['is_platform_admin' => true]);
+        $first = $this->account(['FE', 'Reseller']);
+        $second = $this->account();
+        $ids = [$first->id, $second->id];
+
+        $this->actingAs($first)->put('/admin/users/white-label', ['user_ids' => $ids, 'enabled' => true])->assertForbidden();
+
+        $this->actingAs($admin)->put('/admin/users/white-label', ['user_ids' => $ids, 'enabled' => true])->assertSessionHasNoErrors();
+        $this->assertSame(['FE', 'Reseller', 'WhiteLabel'], $first->refresh()->entitlements);
+        $this->assertSame(['FE', 'WhiteLabel'], $second->refresh()->entitlements);
+
+        // Switching it off stops a live domain at once, cached or not.
+        $this->brand($first);
+        auth()->logout();
+        $this->get('https://app.acme.com/login')->assertSee('data-app-name="Acme"', false);
+        $this->actingAs($admin)->put('https://app.platform.com/admin/users/white-label', ['user_ids' => [$first->id], 'enabled' => false]);
+        auth()->logout();
+
+        $this->assertSame(['FE', 'Reseller'], $first->refresh()->entitlements);
+        $this->get('https://app.acme.com/login')->assertSee('data-app-name="Platform"', false);
+    }
+
+    public function test_admin_can_switch_it_on_from_the_licence_dialog(): void
+    {
+        $user = $this->account();
+
+        $this->actingAs($this->account(['FE'], ['is_platform_admin' => true]))
+            ->put('/admin/users/entitlements', ['user_id' => $user->id, 'entitlements' => ['FE', 'WhiteLabel']]);
+
+        $this->actingAs($user->refresh())->get('/reseller/white-label')->assertOk();
     }
 
     public function test_brand_settings_and_images_are_saved_and_checked(): void

@@ -18,6 +18,7 @@ return [
         'AffiliateCampaignVault',
         'ProfitMultiplier',
         'AiCalling', // add-on: AI Calling (also included in Bundle)
+        'WhiteLabel', // switched on by an admin only; in no bundle or product
     ],
 
     'bundles' => [

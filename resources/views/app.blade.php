@@ -32,7 +32,7 @@
         </style>
 
         @if ($brand ?? null)
-            <link rel="icon" href="{{ $brand->assetUrl('favicon') ?? $brand->assetUrl('logo') ?? 'data:,' }}">
+            <link rel="icon" href="{{ $brand->tabIconUrl() }}">
         @else
             <link rel="icon" href="/favicon.ico" sizes="any">
             <link rel="icon" href="/favicon.svg" type="image/svg+xml">

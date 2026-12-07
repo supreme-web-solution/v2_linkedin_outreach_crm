@@ -25,6 +25,9 @@ class EnsureEntitlement
             if (! $this->entitlements->canAccessAiCalling($user)) {
                 return redirect()->route('dashboard')->with('error', 'AI Calling is an add-on. Ask your admin to enable it for your account.');
             }
+        } elseif ($entitlement === 'WhiteLabel') {
+            // No Bundle fallback: only the account's own switch counts.
+            abort_unless($this->entitlements->canWhiteLabel($user), 403);
         } elseif ($entitlement === 'FE') {
             if (! $this->entitlements->canAccessCrm($user)) {
                 return redirect()->route('license.fe')->with('error', 'Purchase FE access or activate your license to use the CRM.');

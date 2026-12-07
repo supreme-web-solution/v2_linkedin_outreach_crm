@@ -56,11 +56,11 @@ class BrandHostTest extends WhiteLabelTestCase
         $this->get('https://app.acme.com/login')->assertInertia(fn (Assert $page) => $page->where('brand', null));
     }
 
-    public function test_brand_stops_when_the_owner_loses_reseller_access(): void
+    public function test_brand_stops_when_the_owner_loses_white_label_access(): void
     {
         $owner = $this->reseller();
         $this->brand($owner);
-        $owner->forceFill(['entitlements' => ['FE']])->save();
+        $owner->forceFill(['entitlements' => ['FE', 'Reseller', 'Bundle']])->save();
 
         $this->get('https://app.acme.com/login')->assertInertia(fn (Assert $page) => $page->where('brand', null));
     }
@@ -72,6 +72,17 @@ class BrandHostTest extends WhiteLabelTestCase
         $this->get('https://attacker.com/login')->assertNotFound();
         $this->get('https://attacker.com/up')->assertOk();
         $this->get('https://app.platform.com/login')->assertOk();
+    }
+
+    public function test_tab_icon_is_never_empty(): void
+    {
+        $this->brand($this->reseller());
+
+        // No icon or logo uploaded: the brand's first letter on its colour.
+        $this->get('https://app.acme.com/login')
+            ->assertSee('<link rel="icon" href="data:image/svg+xml,', false)
+            ->assertSee(rawurlencode('fill="#aa1155"'), false)
+            ->assertSee(rawurlencode('>A</text>'), false);
     }
 
     public function test_forwarded_host_header_cannot_pick_a_brand(): void
@@ -92,6 +103,22 @@ class BrandHostTest extends WhiteLabelTestCase
         $this->postJson('https://app.acme.com/api/v2/auth/login')->assertNotFound();
         $this->get('https://app.acme.com/register')->assertNotFound();
         $this->get('https://app.platform.com/register')->assertOk();
+    }
+
+    public function test_admin_pages_follow_who_owns_the_domain(): void
+    {
+        $admin = $this->account(['FE'], ['is_platform_admin' => true]);
+        $customer = $this->reseller();
+        $this->brand($customer);
+        $this->brand($admin, 'app.house.com');
+
+        $this->actingAs($admin)->get('https://app.acme.com/admin/users')->assertNotFound();
+
+        $this->actingAs($admin)->get('https://app.house.com/admin/users')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('showAdminPages', true));
+
+        $this->post("https://app.house.com/admin/users/{$customer->id}/impersonate")->assertSessionHas('error');
+        $this->assertAuthenticatedAs($admin);
     }
 
     public function test_only_the_brands_own_people_can_sign_in(): void

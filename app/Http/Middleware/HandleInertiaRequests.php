@@ -44,6 +44,8 @@ class HandleInertiaRequests extends Middleware
             'isPlatformAdmin' => $user ? $entitlements->isPlatformAdmin($user) : false,
             'aiCallingEnabled' => $user ? $entitlements->canAccessAiCalling($user) : false,
             'isReseller' => $user ? $entitlements->isReseller($user) : false,
+            'showAdminPages' => $user && $entitlements->isPlatformAdmin($user) && $this->adminPagesOpen(),
+            'canWhiteLabel' => $user ? $entitlements->canWhiteLabel($user) : false,
             'isImpersonating' => (bool) session('impersonator_id'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
             'flash' => [
@@ -70,6 +72,14 @@ class HandleInertiaRequests extends Middleware
      *
      * @return array<string, mixed>|null
      */
+    /** Matches ResolveBrand: admin pages answer on the platform and on an admin's own domain. */
+    private function adminPagesOpen(): bool
+    {
+        $brand = app(\App\V2\WhiteLabel\BrandContext::class)->current();
+
+        return ! $brand || app(\App\V2\WhiteLabel\BrandResolver::class)->ownedByPlatformAdmin($brand);
+    }
+
     private function brand(): ?array
     {
         $context = app(BrandContext::class);

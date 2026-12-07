@@ -3,6 +3,7 @@
 use App\Http\Controllers\Web\AdminAiCallingCreditsWebController;
 use App\Http\Controllers\Web\AdminAiCallingSettingsWebController;
 use App\Http\Controllers\Web\AdminAiErrorLogsWebController;
+use App\Http\Controllers\Web\AdminDomainsWebController;
 use App\Http\Controllers\Web\AdminErrorLogWebController;
 use App\Http\Controllers\Web\AdminUsersWebController;
 use App\Http\Controllers\Web\AdminWebhookEventsWebController;
@@ -23,8 +24,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('users/{id}', [AdminUsersWebController::class, 'update'])->whereNumber('id')->name('admin.users.update');
         Route::delete('users/{id}', [AdminUsersWebController::class, 'destroy'])->whereNumber('id')->name('admin.users.destroy');
         Route::put('users/entitlements', [AdminUsersWebController::class, 'assignEntitlements'])->name('admin.users.entitlements');
+        Route::put('users/white-label', [AdminUsersWebController::class, 'setWhiteLabel'])->name('admin.users.white-label');
         Route::get('users/{id}/permissions', [AdminUsersWebController::class, 'permissions'])->whereNumber('id')->name('admin.users.permissions');
         Route::post('users/{id}/impersonate', [AdminUsersWebController::class, 'impersonate'])->whereNumber('id')->name('admin.users.impersonate');
+
+        Route::get('domains', [AdminDomainsWebController::class, 'index'])->name('admin.domains');
+        Route::post('domains/{whiteLabel}/check', [AdminDomainsWebController::class, 'check'])->whereNumber('whiteLabel')->name('admin.domains.check');
+        Route::delete('domains/{whiteLabel}', [AdminDomainsWebController::class, 'destroy'])->whereNumber('whiteLabel')->name('admin.domains.destroy');
+        Route::delete('domains/unlinked/{hostnameId}', [AdminDomainsWebController::class, 'destroyUnlinked'])->name('admin.domains.unlinked');
 
         Route::get('ai-calling-settings', [AdminAiCallingSettingsWebController::class, 'index'])->name('admin.ai-calling-settings');
         Route::put('ai-calling-settings', [AdminAiCallingSettingsWebController::class, 'update'])->name('admin.ai-calling-settings.update');
@@ -43,7 +50,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('users', [ResellerUsersWebController::class, 'store'])->name('reseller.users.store');
         Route::put('users/{id}', [ResellerUsersWebController::class, 'update'])->whereNumber('id')->name('reseller.users.update');
         Route::delete('users/{id}', [ResellerUsersWebController::class, 'destroy'])->whereNumber('id')->name('reseller.users.destroy');
+    });
 
+    // Not part of the reseller group: white label is its own per-account switch.
+    Route::middleware('entitlement:WhiteLabel')->prefix('reseller')->group(function () {
         Route::get('white-label', [WhiteLabelWebController::class, 'edit'])->name('reseller.white-label');
         Route::post('white-label', [WhiteLabelWebController::class, 'update'])->name('reseller.white-label.update');
         Route::post('white-label/domain', [WhiteLabelWebController::class, 'storeDomain'])->middleware('throttle:10,1')->name('reseller.white-label.domain');

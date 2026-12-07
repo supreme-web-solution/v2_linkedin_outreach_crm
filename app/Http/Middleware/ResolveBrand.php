@@ -15,9 +15,12 @@ class ResolveBrand
 {
     /** Platform-only: these never answer on a customer's domain. */
     private const PLATFORM_ONLY = [
-        'api/*', 'webhooks/*', 'unipile/*', 'admin/*', 'horizon*',
+        'api/*', 'webhooks/*', 'unipile/*',
         'create-reseller', 'auth/fe', 'auth/bundle-access', 'auth/reseller-access',
     ];
+
+    /** Closed too, unless the domain belongs to a platform admin. */
+    private const ADMIN_ONLY = ['admin/*', 'horizon*'];
 
     public function __construct(
         private readonly BrandResolver $resolver,
@@ -50,6 +53,7 @@ class ResolveBrand
         }
 
         abort_if($request->is(...self::PLATFORM_ONLY), 404);
+        abort_if($request->is(...self::ADMIN_ONLY) && ! $this->resolver->ownedByPlatformAdmin($brand), 404);
 
         $this->context->apply($brand);
         // The stored domain, not the request header, is what links are built from.

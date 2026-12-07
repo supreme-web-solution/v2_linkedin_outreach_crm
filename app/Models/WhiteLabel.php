@@ -60,6 +60,25 @@ class WhiteLabel extends Model
             && $this->cloudflare_ssl_status === 'active';
     }
 
+    /** Browser tab icon: their icon, else their logo, else the brand's first letter on its colour. */
+    public function tabIconUrl(): string
+    {
+        return $this->assetUrl('favicon') ?? $this->assetUrl('logo') ?? $this->letterIcon();
+    }
+
+    private function letterIcon(): string
+    {
+        $letter = e(mb_strtoupper(mb_substr(trim((string) $this->brand_name), 0, 1)));
+        $color = e($this->primary_color ?: '#2563eb');
+
+        return 'data:image/svg+xml,'.rawurlencode(
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+            .'<rect width="64" height="64" rx="14" fill="'.$color.'"/>'
+            .'<text x="32" y="33" font-family="Arial,sans-serif" font-size="38" font-weight="700" fill="#fff" text-anchor="middle" dominant-baseline="central">'.$letter.'</text>'
+            .'</svg>'
+        );
+    }
+
     public function assetUrl(string $kind): ?string
     {
         $path = $kind === 'logo' ? $this->logo_path : $this->favicon_path;

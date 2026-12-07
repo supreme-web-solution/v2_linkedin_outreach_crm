@@ -4,13 +4,17 @@ namespace App\Http\Controllers\Web;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Models\WhiteLabel;
 use App\V2\Services\EntitlementService;
 use App\V2\Services\UserBootstrapService;
 use App\V2\Services\UserDeletionService;
+use App\V2\WhiteLabel\BrandContext;
+use App\V2\WhiteLabel\BrandResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -120,8 +124,38 @@ class AdminUsersWebController extends Controller
 
         $user->forceFill(['entitlements' => $selected])->save();
         $this->bootstrap->ensurePersonalOrganization($user);
+        $this->refreshBrands([$user->id]);
 
         return back()->with('success', 'Entitlements updated.');
+    }
+
+    /** Switch white label on or off for several accounts, leaving their other licenses alone. */
+    public function setWhiteLabel(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'user_ids' => ['required', 'array', 'max:100'],
+            'user_ids.*' => ['integer', 'exists:users,id'],
+            'enabled' => ['required', 'boolean'],
+        ]);
+
+        $users = User::query()->whereIn('id', $data['user_ids'])->get();
+        foreach ($users as $user) {
+            $data['enabled']
+                ? $this->entitlements->grant($user, ['WhiteLabel'])
+                : $this->entitlements->revoke($user, ['WhiteLabel']);
+        }
+        $this->refreshBrands($users->modelKeys());
+
+        $state = $data['enabled'] ? 'enabled' : 'disabled';
+
+        return back()->with('success', "White label {$state} for {$users->count()} ".Str::plural('account', $users->count()).'.');
+    }
+
+    /** @param list<int> $userIds Drop cached hosts so a change in access applies at once. */
+    private function refreshBrands(array $userIds): void
+    {
+        WhiteLabel::query()->whereIn('owner_user_id', $userIds)->pluck('verified_domain')
+            ->each(fn (?string $host) => BrandResolver::forget($host));
     }
 
     public function impersonate(int $id): RedirectResponse
@@ -131,6 +165,12 @@ class AdminUsersWebController extends Controller
 
         if ($target->id === $admin->id) {
             return back()->with('error', 'Cannot impersonate yourself.');
+        }
+
+        // A brand domain signs out anyone who does not belong to it.
+        $brand = app(BrandContext::class)->current();
+        if ($brand && ! app(BrandResolver::class)->isMember($brand, $target)) {
+            return back()->with('error', 'This account does not belong to this domain. Impersonate it from the main app.');
         }
 
         session(['impersonator_id' => $admin->id]);

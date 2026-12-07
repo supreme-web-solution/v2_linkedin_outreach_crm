@@ -7,7 +7,7 @@ use App\Models\User;
 class EntitlementService
 {
     /** @var list<string> */
-    public const ALL = ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier', 'AiCalling'];
+    public const ALL = ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier', 'AiCalling', 'WhiteLabel'];
 
     public function isPlatformAdmin(User $user): bool
     {
@@ -23,6 +23,12 @@ class EntitlementService
     public function isReseller(User $user): bool
     {
         return $this->hasAny($user, ['Reseller', 'Bundle']) || $this->isPlatformAdmin($user);
+    }
+
+    /** White label is switched on per account by a platform admin: no purchase or bundle includes it. */
+    public function canWhiteLabel(User $user): bool
+    {
+        return $this->has($user, 'WhiteLabel');
     }
 
     public function has(User $user, string $entitlement): bool

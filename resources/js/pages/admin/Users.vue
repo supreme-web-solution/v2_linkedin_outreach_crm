@@ -12,7 +12,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 defineOptions({
     layout: { breadcrumbs: [{ title: 'Dashboard', href: '/dashboard' }, { title: 'Users', href: '/admin/users' }] },
@@ -67,6 +67,8 @@ const entitlementNames: Record<string, string> = {
     Reseller: 'Reseller',
     AffiliateCampaignVault: 'Affiliate Campaign Vault',
     ProfitMultiplier: 'Profit Multiplier',
+    AiCalling: 'AI Calling',
+    WhiteLabel: 'White label',
 };
 
 function entitlementName(key: string): string {
@@ -74,6 +76,33 @@ function entitlementName(key: string): string {
 }
 const hasUsers = computed(() => props.users.total > 0);
 const isEditing = computed(() => editingUser.value !== null);
+
+// Bulk selection covers the rows on screen; it clears when the page or search changes.
+const selectedIds = ref<number[]>([]);
+const bulkBusy = ref(false);
+const allSelected = computed(() => props.users.data.length > 0 && selectedIds.value.length === props.users.data.length);
+
+watch(
+    () => props.users.data.map((u) => u.id).join(),
+    () => (selectedIds.value = []),
+);
+
+function toggleAll(checked: boolean | 'indeterminate') {
+    selectedIds.value = checked === true ? props.users.data.map((u) => u.id) : [];
+}
+
+function toggleUser(id: number, checked: boolean | 'indeterminate') {
+    selectedIds.value = checked === true ? [...selectedIds.value, id] : selectedIds.value.filter((i) => i !== id);
+}
+
+function setWhiteLabel(enabled: boolean) {
+    bulkBusy.value = true;
+    router.put('/admin/users/white-label', { user_ids: selectedIds.value, enabled }, {
+        preserveScroll: true,
+        onSuccess: () => (selectedIds.value = []),
+        onFinish: () => (bulkBusy.value = false),
+    });
+}
 
 function runSearch() {
     router.get('/admin/users', { email: searchEmail.value || undefined }, { preserveState: true, replace: true });
@@ -230,9 +259,31 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
         </div>
 
         <div v-else class="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+            <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted/40 px-4 py-2.5 text-sm">
+                <span class="mr-1 font-medium">{{ selectedIds.length }} selected</span>
+                <button
+                    type="button"
+                    class="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-60"
+                    :disabled="bulkBusy"
+                    @click="setWhiteLabel(true)"
+                >
+                    Enable white label
+                </button>
+                <button
+                    type="button"
+                    class="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted disabled:opacity-60"
+                    :disabled="bulkBusy"
+                    @click="setWhiteLabel(false)"
+                >
+                    Disable white label
+                </button>
+            </div>
             <table class="w-full text-sm">
                 <thead class="border-b border-border bg-muted/40">
                     <tr>
+                        <th class="w-10 py-3 pl-4 text-left">
+                            <Checkbox :model-value="allSelected" aria-label="Select all users on this page" @update:model-value="toggleAll" />
+                        </th>
                         <th class="px-4 py-3 text-left font-medium text-muted-foreground">Name</th>
                         <th class="px-4 py-3 text-left font-medium text-muted-foreground">Email</th>
                         <th class="px-4 py-3 text-left font-medium text-muted-foreground">Entitlements</th>
@@ -242,6 +293,13 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
                 </thead>
                 <tbody class="divide-y divide-border">
                     <tr v-for="user in users.data" :key="user.id" class="transition-colors hover:bg-muted/20">
+                        <td class="w-10 py-3 pl-4">
+                            <Checkbox
+                                :model-value="selectedIds.includes(user.id)"
+                                :aria-label="`Select ${user.email}`"
+                                @update:model-value="toggleUser(user.id, $event)"
+                            />
+                        </td>
                         <td class="px-4 py-3 font-medium">{{ user.name }}</td>
                         <td class="px-4 py-3 text-muted-foreground">{{ user.email }}</td>
                         <td class="px-4 py-3">

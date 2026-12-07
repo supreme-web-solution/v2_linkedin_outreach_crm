@@ -59,6 +59,26 @@ class CloudflareCustomHostnames
         return null;
     }
 
+    /** Every custom hostname on the zone, for the admin list. */
+    public function list(): array
+    {
+        $rows = [];
+
+        for ($page = 1; $page <= 20; $page++) {
+            $response = $this->send(fn (PendingRequest $http) => $http->get($this->path(), ['page' => $page, 'per_page' => 50]));
+
+            foreach ($this->result($response) as $row) {
+                $rows[] = [...$this->normalize($row), 'hostname' => (string) ($row['hostname'] ?? '')];
+            }
+
+            if ($page >= (int) $response->json('result_info.total_pages', 1)) {
+                break;
+            }
+        }
+
+        return $rows;
+    }
+
     public function delete(string $id): void
     {
         $response = $this->send(fn (PendingRequest $http) => $http->delete($this->path($id)));

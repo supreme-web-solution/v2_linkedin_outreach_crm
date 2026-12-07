@@ -11,6 +11,7 @@ import {
     Calendar,
     ChartNoAxesCombined,
     FileText,
+    Globe,
     GraduationCap,
     LayoutGrid,
     Layers,
@@ -51,6 +52,8 @@ const { brand } = useBrand();
 const entitlements = computed(() => (page.props.entitlements as string[]) ?? []);
 const isPlatformAdmin = computed(() => Boolean(page.props.isPlatformAdmin));
 const isReseller = computed(() => Boolean(page.props.isReseller));
+const showAdminPages = computed(() => Boolean(page.props.showAdminPages));
+const canWhiteLabel = computed(() => Boolean(page.props.canWhiteLabel));
 
 function hasAny(keys: string[]): boolean {
     if (isPlatformAdmin.value) return true;
@@ -139,9 +142,12 @@ const bonusNavItems = computed<NavItem[]>(() => {
 
 const upgradeNavItems = computed<NavItem[]>(() => {
     const items: NavItem[] = [];
+    if (canWhiteLabel.value) {
+        items.push({ title: 'White label', href: '/reseller/white-label', icon: Palette });
+    }
+
     if (isReseller.value) {
         items.push({ title: 'Reseller', href: '/reseller/users', icon: Users });
-        items.push({ title: 'White label', href: '/reseller/white-label', icon: Palette });
     }
     if (hasAny(['AffiliateCampaignVault', 'Bundle'])) {
         items.push({ title: 'Affiliate Campaign Vault', href: '/affiliate-campaign-vault', icon: Vault });
@@ -156,8 +162,9 @@ const adminNavItems = computed<NavItem[]>(() => {
     const items: NavItem[] = [
         { title: 'Integrations', href: '/integrations', icon: Link2 },
     ];
-    if (isPlatformAdmin.value) {
+    if (showAdminPages.value) {
         items.push({ title: 'Users', href: '/admin/users', icon: Users });
+        items.push({ title: 'Domains', href: '/admin/domains', icon: Globe });
         items.push({ title: 'AI Calling settings', href: '/admin/ai-calling-settings', icon: Settings });
         items.push({ title: 'AI Calling credits', href: '/admin/ai-calling-credits', icon: Coins });
         items.push({
