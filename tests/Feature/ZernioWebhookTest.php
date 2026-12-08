@@ -287,6 +287,14 @@ class ZernioWebhookTest extends TestCase
             'https://zernio.test/*' => \Illuminate\Support\Facades\Http::response(['ok' => true], 200),
         ]);
 
+        // Only linked numbers are answered.
+        $user = \App\Models\User::factory()->create();
+        $org = \App\Models\V2Organization::query()->create(['name' => 'Voice', 'slug' => 'voice-'.$user->id, 'status' => 'active']);
+        AiChannelIdentity::query()->create([
+            'organization_id' => $org->id, 'user_id' => $user->id, 'channel' => 'whatsapp',
+            'external_id' => '+15551112222', 'status' => 'active', 'verified_at' => now(),
+        ]);
+
         $payload = json_encode([
             'id' => 'evt-voice-fail',
             'event' => 'message.received',
@@ -340,7 +348,10 @@ class ZernioWebhookTest extends TestCase
         // This app's own account is handled as before.
         $this->signedPost($payload('evt-ours', 'acc-this-app'))
             ->assertOk()
-            ->assertJson(['unlinked' => true]);
+            ->assertJson(['ignored' => true, 'reason' => 'not_ours']);
+
+        // The number is shared: strangers get no reply at all.
+        \Illuminate\Support\Facades\Http::assertNothingSent();
     }
 
     private function signedPost(string $rawPayload, ?string $signature = null)

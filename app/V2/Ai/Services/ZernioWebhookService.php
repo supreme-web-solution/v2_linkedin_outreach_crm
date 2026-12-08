@@ -113,6 +113,13 @@ class ZernioWebhookService
             return $this->ok(['ignored' => true, 'reason' => 'empty_from_or_text']);
         }
 
+        // The number is shared with another app, so say nothing to someone this app does not know,
+        // and nothing about a link code that is not ours.
+        $isCode = preg_match('/^\s*LINK-[A-Z0-9]+\s*$/i', $text) === 1;
+        if (! $this->identities->findValidCode($text) && ($isCode || ! $this->identities->resolve('whatsapp', $from))) {
+            return $this->ok(['ignored' => true, 'reason' => 'not_ours']);
+        }
+
         // Voice notes: transcribe → same Soci text path (caption optional).
         if ($mediaType === 'audio' && $text === '') {
             $transcript = app(WhatsAppVoiceTranscriptionService::class)->transcribe($media);
@@ -182,13 +189,9 @@ class ZernioWebhookService
         }
 
         $identity = $this->identities->resolve('whatsapp', $from);
+        // Only reachable if a voice note spoke a code from an unknown number.
         if (! $identity) {
-            $this->zernio->sendText(
-                $this->identities->normalizeExternalId('whatsapp', $from),
-                'Open SociFusion → AI Employee → Connect WhatsApp, then send your LINK code here.',
-            );
-
-            return $this->ok(['unlinked' => true]);
+            return $this->ok(['ignored' => true, 'reason' => 'not_ours']);
         }
 
         $this->identities->syncZernioInboxContext(
