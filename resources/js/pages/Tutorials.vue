@@ -15,7 +15,14 @@ interface Tutorial {
 }
 
 // Add each video as { link, label }; set featured: true on the one to watch first.
-const tutorials: Tutorial[] = [];
+const tutorials: Tutorial[] = [
+    { link: 'https://drive.google.com/file/d/1h2V5mVeiI-M5emWsR27DmJ8KtE9xLX60/view', label: 'Introduction, Extension and Integrations', featured: true },
+    { link: 'https://drive.google.com/file/d/1ekN9rS2JbmTH4FjGcQhR2GdWXzyF3Jhe/view', label: 'Outreach, Inbox and Auto-Responses' },
+    { link: 'https://drive.google.com/file/d/1Eh5HZBa4KBIrw_-V5E6WFOqphe0ITKOu/view', label: 'Calendar, Analytics, Leads and Competitor Followers' },
+    { link: 'https://drive.google.com/file/d/1vJFHluiPZAgZX1SW5c2gG66vldX6p3vh/view', label: 'AI Content Creation' },
+    { link: 'https://drive.google.com/file/d/1Cn_pttnM_xaZ3mvhUXDRuSK10iHlSY2I/view', label: 'Call Manager' },
+    { link: 'https://drive.google.com/file/d/1JP_7oKyM2XOKRjHOuO-fzFwGXG0niHPi/view', label: 'AI Calling' },
+];
 </script>
 
 <template>
