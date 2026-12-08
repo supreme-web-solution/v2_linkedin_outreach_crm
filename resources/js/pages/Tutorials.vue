@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3';
-import { ExternalLink, PlayCircle } from '@lucide/vue';
+import { computed, ref } from 'vue';
 
 defineOptions({
     layout: {
@@ -9,65 +9,103 @@ defineOptions({
 });
 
 interface Tutorial {
-    link: string;
-    label: string;
-    featured?: boolean;
+    /** The id in a shared Google Drive link: drive.google.com/file/d/<id>/view */
+    id: string;
+    title: string;
+    summary: string;
 }
 
-// Add each video as { link, label }; set featured: true on the one to watch first.
+// Shown in this order; the first one is open when the page loads.
 const tutorials: Tutorial[] = [
-    { link: 'https://drive.google.com/file/d/1h2V5mVeiI-M5emWsR27DmJ8KtE9xLX60/view', label: 'Introduction, Extension and Integrations', featured: true },
-    { link: 'https://drive.google.com/file/d/1ekN9rS2JbmTH4FjGcQhR2GdWXzyF3Jhe/view', label: 'Outreach, Inbox and Auto-Responses' },
-    { link: 'https://drive.google.com/file/d/1Eh5HZBa4KBIrw_-V5E6WFOqphe0ITKOu/view', label: 'Calendar, Analytics, Leads and Competitor Followers' },
-    { link: 'https://drive.google.com/file/d/1vJFHluiPZAgZX1SW5c2gG66vldX6p3vh/view', label: 'AI Content Creation' },
-    { link: 'https://drive.google.com/file/d/1Cn_pttnM_xaZ3mvhUXDRuSK10iHlSY2I/view', label: 'Call Manager' },
-    { link: 'https://drive.google.com/file/d/1JP_7oKyM2XOKRjHOuO-fzFwGXG0niHPi/view', label: 'AI Calling' },
+    {
+        id: '1h2V5mVeiI-M5emWsR27DmJ8KtE9xLX60',
+        title: 'Introduction, Extension and Integrations',
+        summary: 'Get started, set up the browser extension and connect your accounts.',
+    },
+    {
+        id: '1ekN9rS2JbmTH4FjGcQhR2GdWXzyF3Jhe',
+        title: 'Outreach, Inbox and Auto-Responses',
+        summary: 'Reach out to leads, handle replies and set up automatic responses.',
+    },
+    {
+        id: '1Eh5HZBa4KBIrw_-V5E6WFOqphe0ITKOu',
+        title: 'Calendar, Analytics, Leads and Competitor Followers',
+        summary: 'Plan your calendar, read your numbers and find new leads.',
+    },
+    {
+        id: '1vJFHluiPZAgZX1SW5c2gG66vldX6p3vh',
+        title: 'AI Content Creation',
+        summary: 'Create posts and content with AI.',
+    },
+    {
+        id: '1Cn_pttnM_xaZ3mvhUXDRuSK10iHlSY2I',
+        title: 'Call Manager',
+        summary: 'Book, track and manage your calls.',
+    },
+    {
+        id: '1JP_7oKyM2XOKRjHOuO-fzFwGXG0niHPi',
+        title: 'AI Calling',
+        summary: 'Set up voice agents and calling campaigns.',
+    },
 ];
+
+const activeIndex = ref(0);
+const active = computed(() => tutorials[activeIndex.value]);
 </script>
 
 <template>
     <Head title="Tutorials" />
 
-    <div class="flex flex-col gap-6 p-4">
+    <div class="mx-auto flex w-full max-w-6xl flex-col gap-6 p-4 md:p-6">
         <div>
-            <h1 class="text-xl font-semibold text-foreground">Tutorials</h1>
-            <p class="text-sm text-muted-foreground">
-                Step-by-step walkthroughs to get the most out of {{ $page.props.name }}.
+            <h1 class="text-xl font-semibold tracking-tight text-foreground">Tutorials</h1>
+            <p class="mt-1 text-sm text-muted-foreground">
+                Short videos to get the most out of {{ $page.props.name }}.
             </p>
         </div>
 
-        <p v-if="tutorials.length === 0" class="rounded-xl border border-border bg-card px-4 py-12 text-center text-sm text-muted-foreground">
-            New video tutorials are coming soon.
-        </p>
-
-        <div v-else class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <a
-                v-for="tutorial in tutorials"
-                :key="tutorial.link"
-                :href="tutorial.link"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="group flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm transition hover:border-primary/50 hover:shadow-md"
-                :class="{ 'sm:col-span-2 lg:col-span-3': tutorial.featured }"
-            >
-                <div
-                    class="relative flex aspect-video items-center justify-center bg-gradient-to-br from-primary/15 via-primary/5 to-transparent"
-                >
-                    <PlayCircle
-                        class="h-14 w-14 text-primary/70 transition group-hover:scale-110 group-hover:text-primary"
-                    />
-                    <span
-                        v-if="tutorial.featured"
-                        class="absolute left-3 top-3 rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-primary-foreground"
+        <div class="grid items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
+            <ol class="order-2 flex flex-col gap-1 rounded-2xl border border-border bg-card p-2 shadow-sm lg:order-1">
+                <li v-for="(tutorial, index) in tutorials" :key="tutorial.id">
+                    <button
+                        type="button"
+                        class="flex w-full cursor-pointer items-start gap-3 rounded-xl p-3 text-left transition-colors"
+                        :class="index === activeIndex ? 'bg-primary/10' : 'hover:bg-muted/60'"
+                        :aria-current="index === activeIndex ? 'true' : undefined"
+                        @click="activeIndex = index"
                     >
-                        Start here
-                    </span>
+                        <span
+                            class="flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
+                            :class="index === activeIndex ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'"
+                        >
+                            {{ index + 1 }}
+                        </span>
+                        <span class="min-w-0">
+                            <span class="block text-sm font-medium text-foreground">{{ tutorial.title }}</span>
+                            <span class="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{{ tutorial.summary }}</span>
+                        </span>
+                    </button>
+                </li>
+            </ol>
+
+            <section class="order-1 overflow-hidden rounded-2xl border border-border bg-card shadow-sm lg:sticky lg:top-4 lg:order-2">
+                <div class="p-4 sm:p-5">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-primary">
+                        Video {{ activeIndex + 1 }} of {{ tutorials.length }}
+                    </p>
+                    <h2 class="mt-1 text-lg font-semibold text-foreground">{{ active.title }}</h2>
+                    <p class="mt-1 text-sm text-muted-foreground">{{ active.summary }}</p>
                 </div>
-                <div class="flex items-center justify-between gap-2 px-4 py-3">
-                    <p class="text-sm font-medium text-foreground">{{ tutorial.label }}</p>
-                    <ExternalLink class="h-4 w-4 shrink-0 text-muted-foreground" />
-                </div>
-            </a>
+                <!-- Keyed so choosing another video stops the one playing. -->
+                <iframe
+                    :key="active.id"
+                    :src="`https://drive.google.com/file/d/${active.id}/preview`"
+                    :title="active.title"
+                    class="block aspect-video w-full border-0 bg-black"
+                    allow="autoplay; fullscreen"
+                    allowfullscreen
+                />
+            </section>
         </div>
     </div>
 </template>
