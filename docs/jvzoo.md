@@ -11,7 +11,7 @@
 | 467211 | DFY Agency Accelerator |
 
 The list is in `config/billing.php`. The upgrade pages are in `resources/js/pages/upgrades/`.
-467205 switches on the white label tool itself. *Turn off for everyone* in **Admin → Users** removes
+467205 switches on the white label tool itself. *Licenses for everyone → Remove from everyone* in **Admin → Users** removes
 it from these buyers too.
 
 ## IPN

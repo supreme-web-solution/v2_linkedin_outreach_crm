@@ -251,9 +251,9 @@ class DomainSetupTest extends WhiteLabelTestCase
         $second = $this->account();
         $ids = [$first->id, $second->id];
 
-        $this->actingAs($first)->put('/admin/users/white-label', ['user_ids' => $ids, 'enabled' => true])->assertForbidden();
+        $this->actingAs($first)->put('/admin/users/licenses', ['license' => 'WhiteLabel', 'user_ids' => $ids, 'enabled' => true])->assertForbidden();
 
-        $this->actingAs($admin)->put('/admin/users/white-label', ['user_ids' => $ids, 'enabled' => true])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put('/admin/users/licenses', ['license' => 'WhiteLabel', 'user_ids' => $ids, 'enabled' => true])->assertSessionHasNoErrors();
         $this->assertSame(['FE', 'Reseller', 'WhiteLabel'], $first->refresh()->entitlements);
         $this->assertSame(['FE', 'WhiteLabel'], $second->refresh()->entitlements);
 
@@ -261,7 +261,7 @@ class DomainSetupTest extends WhiteLabelTestCase
         $this->brand($first);
         auth()->logout();
         $this->get('https://app.acme.com/login')->assertSee('data-app-name="Acme"', false);
-        $this->actingAs($admin)->put('https://app.platform.com/admin/users/white-label', ['user_ids' => [$first->id], 'enabled' => false]);
+        $this->actingAs($admin)->put('https://app.platform.com/admin/users/licenses', ['license' => 'WhiteLabel', 'user_ids' => [$first->id], 'enabled' => false]);
         auth()->logout();
 
         $this->assertSame(['FE', 'Reseller'], $first->refresh()->entitlements);
@@ -273,19 +273,19 @@ class DomainSetupTest extends WhiteLabelTestCase
         $admin = $this->account(['FE'], ['is_platform_admin' => true]);
         $others = [$this->account(), $this->reseller()];
 
-        $this->actingAs($admin)->put('/admin/users/white-label', ['all' => true, 'enabled' => true])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put('/admin/users/licenses', ['license' => 'WhiteLabel', 'all' => true, 'enabled' => true])->assertSessionHasNoErrors();
         foreach ($others as $user) {
             $this->assertContains('WhiteLabel', $user->refresh()->entitlements);
         }
 
-        $this->put('/admin/users/white-label', ['all' => true, 'enabled' => false]);
+        $this->put('/admin/users/licenses', ['license' => 'WhiteLabel', 'all' => true, 'enabled' => false]);
         foreach ($others as $user) {
             $this->assertNotContains('WhiteLabel', $user->refresh()->entitlements);
         }
-        $this->get('/admin/users')->assertInertia(fn ($page) => $page->where('whiteLabelCount', 0)->where('userCount', 3));
+        $this->get('/admin/users')->assertInertia(fn ($page) => $page->where('licenseCounts.WhiteLabel', 0)->where('userCount', 3));
 
         // Without "all", a list of accounts is still required.
-        $this->put('/admin/users/white-label', ['enabled' => true])->assertSessionHasErrors('user_ids');
+        $this->put('/admin/users/licenses', ['license' => 'WhiteLabel', 'enabled' => true])->assertSessionHasErrors('user_ids');
     }
 
     public function test_admin_can_switch_it_on_from_the_licence_dialog(): void
@@ -334,5 +334,19 @@ class DomainSetupTest extends WhiteLabelTestCase
 
         $this->assertDatabaseCount('white_labels', 0);
         Http::assertSent(fn (Request $r) => $r->method() === 'DELETE');
+    }
+
+    public function test_an_admin_gives_and_removes_ai_calling_in_bulk_but_never_the_app_itself(): void
+    {
+        $admin = $this->account(['FE'], ['is_platform_admin' => true]);
+        $buyer = $this->account(['FE']);
+
+        $this->actingAs($admin)->put('/admin/users/licenses', ['license' => 'AiCalling', 'all' => true, 'enabled' => true])->assertSessionHasNoErrors();
+        $this->assertSame(['FE', 'AiCalling'], $buyer->refresh()->entitlements);
+
+        $this->put('/admin/users/licenses', ['license' => 'AiCalling', 'user_ids' => [$buyer->id], 'enabled' => false]);
+        $this->assertSame(['FE'], $buyer->refresh()->entitlements);
+
+        $this->put('/admin/users/licenses', ['license' => 'FE', 'all' => true, 'enabled' => false])->assertSessionHasErrors('license');
     }
 }

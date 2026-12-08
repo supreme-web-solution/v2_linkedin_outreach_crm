@@ -25,7 +25,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('users/{id}', [AdminUsersWebController::class, 'update'])->whereNumber('id')->name('admin.users.update');
         Route::delete('users/{id}', [AdminUsersWebController::class, 'destroy'])->whereNumber('id')->name('admin.users.destroy');
         Route::put('users/entitlements', [AdminUsersWebController::class, 'assignEntitlements'])->name('admin.users.entitlements');
-        Route::put('users/white-label', [AdminUsersWebController::class, 'setWhiteLabel'])->name('admin.users.white-label');
+        Route::put('users/licenses', [AdminUsersWebController::class, 'setLicense'])->name('admin.users.licenses');
         Route::get('users/{id}/permissions', [AdminUsersWebController::class, 'permissions'])->whereNumber('id')->name('admin.users.permissions');
         Route::post('users/{id}/impersonate', [AdminUsersWebController::class, 'impersonate'])->whereNumber('id')->name('admin.users.impersonate');
 

@@ -15,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -49,7 +50,9 @@ class AdminUsersWebController extends Controller
             'users' => $users,
             'entitlementOptions' => config('billing.entitlements', EntitlementService::ALL),
             'filters' => ['email' => $search],
-            'whiteLabelCount' => User::query()->whereJsonContains('entitlements', 'WhiteLabel')->count(),
+            'bulkLicenses' => $this->bulkLicenses(),
+            'licenseCounts' => collect($this->bulkLicenses())
+                ->mapWithKeys(fn (string $license) => [$license => User::query()->whereJsonContains('entitlements', $license)->count()]),
             'userCount' => User::query()->count(),
         ]);
     }
@@ -131,10 +134,11 @@ class AdminUsersWebController extends Controller
         return back()->with('success', 'Entitlements updated.');
     }
 
-    /** Switch white label on or off for several accounts, or every account, leaving their other licenses alone. */
-    public function setWhiteLabel(Request $request): RedirectResponse
+    /** Give or remove one license for several accounts, or every account, leaving their other licenses alone. */
+    public function setLicense(Request $request): RedirectResponse
     {
         $data = $request->validate([
+            'license' => ['required', 'string', Rule::in($this->bulkLicenses())],
             'all' => ['sometimes', 'boolean'],
             'user_ids' => ['required_unless:all,true', 'array', 'max:100'],
             'user_ids.*' => ['integer', 'exists:users,id'],
@@ -147,16 +151,25 @@ class AdminUsersWebController extends Controller
             ->chunkById(200, function ($users) use ($data, &$count) {
                 foreach ($users as $user) {
                     $data['enabled']
-                        ? $this->entitlements->grant($user, ['WhiteLabel'])
-                        : $this->entitlements->revoke($user, ['WhiteLabel']);
+                        ? $this->entitlements->grant($user, [$data['license']])
+                        : $this->entitlements->revoke($user, [$data['license']]);
                 }
                 $this->refreshBrands($users->modelKeys());
                 $count += $users->count();
             });
 
-        $state = $data['enabled'] ? 'enabled' : 'disabled';
+        $done = $data['enabled'] ? 'given to' : 'removed from';
 
-        return back()->with('success', "White label {$state} for {$count} ".Str::plural('account', $count).'.');
+        return back()->with('success', "License {$done} {$count} ".Str::plural('account', $count).'.');
+    }
+
+    /** FE is the app itself, so it is only changed one account at a time. */
+    private function bulkLicenses(): array
+    {
+        return array_values(array_filter(
+            config('billing.entitlements', EntitlementService::ALL),
+            fn (string $license) => $license !== 'FE' && ! str_starts_with($license, 'view_'),
+        ));
     }
 
     /** @param list<int> $userIds Drop cached hosts so a change in access applies at once. */

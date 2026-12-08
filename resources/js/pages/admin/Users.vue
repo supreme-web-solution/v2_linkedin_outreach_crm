@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { Loader2, LogIn, Pencil, Plus, Search, Shield, Trash2, UserPlus, Users, Palette } from '@lucide/vue';
+import { Loader2, LogIn, Pencil, Plus, Search, Shield, Trash2, UserPlus, Users, KeyRound } from '@lucide/vue';
 import AppToolbarButton from '@/components/crm/AppToolbarButton.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -12,6 +12,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { computed, ref, watch } from 'vue';
 
 defineOptions({
@@ -38,7 +39,8 @@ const props = defineProps<{
     };
     entitlementOptions: string[];
     filters: { email: string };
-    whiteLabelCount: number;
+    bulkLicenses: string[];
+    licenseCounts: Record<string, number>;
     userCount: number;
 }>();
 
@@ -102,9 +104,11 @@ function toggleUser(id: number, checked: boolean | 'indeterminate') {
     selectedIds.value = checked === true ? [...selectedIds.value, id] : selectedIds.value.filter((i) => i !== id);
 }
 
-function setWhiteLabel(enabled: boolean) {
+const license = ref('AiCalling');
+
+function setLicense(enabled: boolean) {
     bulkBusy.value = true;
-    router.put('/admin/users/white-label', { user_ids: selectedIds.value, enabled }, {
+    router.put('/admin/users/licenses', { license: license.value, user_ids: selectedIds.value, enabled }, {
         preserveScroll: true,
         onSuccess: () => (selectedIds.value = []),
         onFinish: () => (bulkBusy.value = false),
@@ -114,12 +118,14 @@ function setWhiteLabel(enabled: boolean) {
 const showEveryoneModal = ref(false);
 
 function setForEveryone(enabled: boolean) {
-    const question = enabled
-        ? `Turn white label ON for all ${props.userCount} accounts?`
-        : `Turn white label OFF for all ${props.userCount} accounts? Their custom domains stop working.`;
+    const name = entitlementName(license.value);
+    let question = enabled
+        ? `Give ${name} to all ${props.userCount} accounts?`
+        : `Remove ${name} from all ${props.userCount} accounts, including people who paid for it?`;
+    if (!enabled && license.value === 'WhiteLabel') question += ' Their custom domains stop working.';
     if (!confirm(question)) return;
     bulkBusy.value = true;
-    router.put('/admin/users/white-label', { all: true, enabled }, {
+    router.put('/admin/users/licenses', { license: license.value, all: true, enabled }, {
         preserveScroll: true,
         onSuccess: () => (showEveryoneModal.value = false),
         onFinish: () => (bulkBusy.value = false),
@@ -230,7 +236,7 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
                     class="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-sm font-medium shadow-sm transition-colors hover:bg-muted/50"
                     @click="showEveryoneModal = true"
                 >
-                    <Palette class="h-4 w-4" /> White label
+                    <KeyRound class="h-4 w-4" /> Licenses for everyone
                 </button>
                 <AppToolbarButton @click="openCreate">
                     <Plus class="h-4 w-4" /> New user
@@ -292,21 +298,29 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
         <div v-else class="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
             <div v-if="selectedIds.length" class="flex flex-wrap items-center gap-2 border-b border-border bg-muted/40 px-4 py-2.5 text-sm">
                 <span class="mr-1 font-medium">{{ selectedIds.length }} selected</span>
+                <Select v-model="license">
+                    <SelectTrigger class="h-8 w-60 bg-card text-xs" aria-label="License">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem v-for="key in bulkLicenses" :key="key" :value="key">{{ entitlementName(key) }}</SelectItem>
+                    </SelectContent>
+                </Select>
                 <button
                     type="button"
-                    class="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-muted disabled:opacity-60"
+                    class="rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-60"
                     :disabled="bulkBusy"
-                    @click="setWhiteLabel(true)"
+                    @click="setLicense(true)"
                 >
-                    Enable white label
+                    Give license
                 </button>
                 <button
                     type="button"
                     class="rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted disabled:opacity-60"
                     :disabled="bulkBusy"
-                    @click="setWhiteLabel(false)"
+                    @click="setLicense(false)"
                 >
-                    Disable white label
+                    Remove license
                 </button>
             </div>
             <table class="w-full text-sm">
@@ -404,11 +418,20 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
     <Dialog v-model:open="showEveryoneModal">
         <DialogContent class="sm:max-w-md">
             <DialogHeader>
-                <DialogTitle>White label for all accounts</DialogTitle>
+                <DialogTitle>License for all accounts</DialogTitle>
                 <DialogDescription>
-                    Switched on for {{ whiteLabelCount }} of {{ userCount }} accounts. Platform admins always have it.
+                    {{ entitlementName(license) }} is on for {{ licenseCounts[license] ?? 0 }} of {{ userCount }} accounts. Platform admins always have it.
                 </DialogDescription>
             </DialogHeader>
+
+            <Select v-model="license">
+                <SelectTrigger class="w-full" aria-label="License">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem v-for="key in bulkLicenses" :key="key" :value="key">{{ entitlementName(key) }}</SelectItem>
+                </SelectContent>
+            </Select>
 
             <DialogFooter class="gap-2 pt-1">
                 <button
@@ -417,7 +440,7 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
                     :disabled="bulkBusy"
                     @click="setForEveryone(false)"
                 >
-                    Turn off for everyone
+                    Remove from everyone
                 </button>
                 <button
                     type="button"
@@ -425,7 +448,7 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
                     :disabled="bulkBusy"
                     @click="setForEveryone(true)"
                 >
-                    Turn on for everyone
+                    Give to everyone
                 </button>
             </DialogFooter>
         </DialogContent>
