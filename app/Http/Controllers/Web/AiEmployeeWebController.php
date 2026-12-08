@@ -64,6 +64,7 @@ class AiEmployeeWebController extends Controller
                 'kill_switch' => (bool) $settings->kill_switch,
                 'autonomy_level' => (int) $settings->autonomy_level,
                 'employee_name' => $settings->employee_name,
+                'auto_call' => (bool) $settings->auto_call,
             ],
             'whatsapp' => [
                 'linked' => (bool) $identity,
@@ -551,7 +552,13 @@ class AiEmployeeWebController extends Controller
             'employee_name' => ['sometimes', 'string', 'max:40'],
             'sender_display_name' => ['sometimes', 'nullable', 'string', 'max:120'],
             'autonomy_level' => ['sometimes', 'integer', 'in:1,2,3,4'],
+            'auto_call' => ['sometimes', 'boolean'],
+            'timezone' => ['sometimes', 'nullable', 'timezone:all'],
         ]);
+
+        if (($data['auto_call'] ?? false) && ! $entitlements->canAccessAiCalling($user)) {
+            return response()->json(['message' => 'AI Calling is not enabled for this account.'], 422);
+        }
 
         try {
             $updated = $settingsService->updateForUser(
@@ -575,6 +582,7 @@ class AiEmployeeWebController extends Controller
                     ->label((int) $updated->autonomy_level),
                 'employee_name' => $updated->employee_name,
                 'sender_display_name' => $meta['sender_display_name'] ?? null,
+                'auto_call' => (bool) $updated->auto_call,
             ],
         ]);
     }

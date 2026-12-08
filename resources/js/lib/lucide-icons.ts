@@ -16,7 +16,6 @@ export type LucideIcon = FunctionalComponent<LucideProps>;
 export { default as Activity } from '@lucide/vue/dist/esm/icons/activity.mjs';
 export { default as ArrowLeft } from '@lucide/vue/dist/esm/icons/arrow-left.mjs';
 export { default as ArrowRight } from '@lucide/vue/dist/esm/icons/arrow-right.mjs';
-export { default as BadgeCheck } from '@lucide/vue/dist/esm/icons/badge-check.mjs';
 export { default as Bell } from '@lucide/vue/dist/esm/icons/bell.mjs';
 export { default as BookOpen } from '@lucide/vue/dist/esm/icons/book-open.mjs';
 export { default as Bookmark } from '@lucide/vue/dist/esm/icons/bookmark.mjs';

@@ -6,7 +6,7 @@
 | --- | --- |
 | 466053 | The app (FE) |
 | 466059 | FE + Reseller |
-| 467205 | FE + Reseller + the white label tool + White-Label Enterprise License, 30 Proven Affiliate Offers, New Feature Request Privilege, VIP Campaign Activation Session, Campaign Blueprint Vault |
+| 467205 | FE + Reseller + the white label tool (the White-Label Enterprise License), 30 Proven Affiliate Offers, New Feature Request Privilege, VIP Campaign Activation Session, Campaign Blueprint Vault |
 | 467187, 467189 | Reseller |
 | 467211 | DFY Agency Accelerator |
 

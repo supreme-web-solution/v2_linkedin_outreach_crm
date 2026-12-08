@@ -74,7 +74,7 @@ class ToolPolicyGateService
             return ['allowed' => false, 'reason' => "Tool {$tool} is blocked: user asked to find/save only."];
         }
 
-        if ($outcome === 'setup_only' && in_array($tool, ['activate_outreach_campaign', 'send_inbox_reply', 'book_meeting'], true)) {
+        if ($outcome === 'setup_only' && in_array($tool, ['activate_outreach_campaign', 'send_inbox_reply', 'book_meeting', 'start_ai_calling_campaign'], true)) {
             return ['allowed' => false, 'reason' => "Tool {$tool} is blocked: user asked for setup only, no sending yet."];
         }
 

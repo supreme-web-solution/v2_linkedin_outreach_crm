@@ -116,6 +116,21 @@ Schedule::command('socifusion:attention-digest evening')
     ->withoutOverlapping()
     ->runInBackground();
 
+Artisan::command('voice:auto-call-leads', function (\App\V2\Voice\VoiceAutoCaller $caller) {
+    \App\Models\AiEmployeeSetting::query()->where('auto_call', true)->with('user')->each(function ($setting) use ($caller) {
+        try {
+            $queued = $caller->run($setting);
+            if ($queued > 0) {
+                $this->info("Organisation {$setting->organization_id}: {$queued} leads queued.");
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    });
+})->purpose('Queue new leads for accounts that let the AI call on its own');
+
+Schedule::command('voice:auto-call-leads')->hourly()->withoutOverlapping();
+
 Artisan::command('voice:charge-number-fees', function (\App\V2\Voice\VoiceCredits $credits) {
     $charged = 0;
     \App\Models\VoicePhoneNumber::query()->where('status', 'active')->each(function ($number) use ($credits, &$charged) {

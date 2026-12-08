@@ -2,7 +2,6 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import {
     AlertTriangle,
-    BadgeCheck,
     BookOpen,
     Briefcase,
     Gift,
@@ -67,7 +66,6 @@ function hasAny(keys: string[]): boolean {
 }
 
 const upgradeIcons: Record<string, typeof Sparkles> = {
-    WhiteLabelLicense: BadgeCheck,
     AffiliateOffers: Gift,
     FeatureRequest: MessageSquarePlus,
     VipSession: Rocket,
@@ -183,6 +181,7 @@ const adminNavItems = computed<NavItem[]>(() => {
     if (showAdminPages.value) {
         items.push({ title: 'Users', href: '/admin/users', icon: Users });
         items.push({ title: 'Domains', href: '/admin/domains', icon: Globe });
+        items.push({ title: 'Feature requests', href: '/admin/feature-requests', icon: MessageSquarePlus });
         items.push({ title: 'AI Calling settings', href: '/admin/ai-calling-settings', icon: Settings });
         items.push({ title: 'AI Calling credits', href: '/admin/ai-calling-credits', icon: Coins });
         items.push({

@@ -2,6 +2,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { usePage } from '@inertiajs/vue3';
 import { ChevronDown, Loader2 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 
@@ -10,6 +11,7 @@ type Settings = {
     kill_switch: boolean;
     autonomy_level: number;
     employee_name: string;
+    auto_call?: boolean;
 };
 
 const props = defineProps<{
@@ -91,6 +93,28 @@ const enabledModel = computed({
     },
 });
 
+const page = usePage();
+
+const autoCallModel = computed({
+    get: () => Boolean(local.value.auto_call),
+    set: (value: boolean) => {
+        void onToggleAutoCall(value);
+    },
+});
+
+async function onToggleAutoCall(autoCall: boolean) {
+    const previous = local.value.auto_call;
+    local.value.auto_call = autoCall;
+    try {
+        await save(
+            { auto_call: autoCall, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+            autoCall ? 'Soci will call your leads' : 'Soci will ask before calling',
+        );
+    } catch {
+        local.value.auto_call = previous;
+    }
+}
+
 function xsrf(): string {
     return decodeURIComponent(
         document.cookie.split('; ').find((c) => c.startsWith('XSRF-TOKEN='))?.split('=')[1] ?? '',
@@ -107,7 +131,7 @@ function showFeedback(type: 'success' | 'error', message: string) {
     }, 2500);
 }
 
-async function save(patch: Partial<Settings>, successMessage: string) {
+async function save(patch: Partial<Settings> & { timezone?: string }, successMessage: string) {
     saving.value = true;
     try {
         const res = await fetch('/ai-employee/settings', {
@@ -247,6 +271,18 @@ async function onAutonomyChange(level: number) {
                         <span class="mt-0.5 block text-xs text-muted-foreground">{{ opt.description }}</span>
                     </button>
                 </div>
+            </div>
+
+            <div v-if="page.props.aiCallingEnabled" class="flex items-start justify-between gap-3">
+                <div>
+                    <Label for="Soci-auto-call">Let Soci call your leads on its own</Label>
+                    <p class="text-xs text-muted-foreground">
+                        Soci phones people in your lead lists who have a number and have not been called, up to 25 a day, on
+                        weekdays 9am to 5pm. It also starts calling campaigns you ask for without a second confirmation. Calls
+                        use your calling credits. Off: Soci asks before any call.
+                    </p>
+                </div>
+                <Switch id="Soci-auto-call" v-model="autoCallModel" :disabled="saving || local.kill_switch" />
             </div>
 
             <p v-if="local.kill_switch" class="text-xs text-destructive">

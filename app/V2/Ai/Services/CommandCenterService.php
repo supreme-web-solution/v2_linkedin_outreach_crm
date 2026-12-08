@@ -2,6 +2,9 @@
 
 namespace App\V2\Ai\Services;
 
+use App\V2\Services\EntitlementService;
+use App\V2\Voice\VoiceCampaignService;
+use App\Models\VoiceCampaign;
 use App\Models\AiActionApproval;
 use App\Models\AiConversation;
 use App\Models\AiMessage;
@@ -1015,6 +1018,10 @@ class CommandCenterService
         $tool = (string) $approval->tool;
         $type = (string) ($approval->payload['type'] ?? '');
 
+        if ($tool === 'start_ai_calling_campaign' || $type === 'ai_calling_start') {
+            return $this->launchAiCalling($approval, $user);
+        }
+
         if ($tool === 'prepare_competitor_harvest' || $type === 'competitor_harvest') {
             return $this->launchCompetitorHarvest($approval, $user);
         }
@@ -1091,6 +1098,23 @@ class CommandCenterService
         }
 
         return $this->launchCampaignPlan($approval, $user);
+    }
+
+    private function launchAiCalling(AiActionApproval $approval, User $user): string
+    {
+        $campaign = VoiceCampaign::query()
+            ->where('organization_id', $approval->organization_id)
+            ->find((int) ($approval->payload['campaign_id'] ?? 0));
+
+        if (! $campaign || ! app(EntitlementService::class)->canAccessAiCalling($user)) {
+            return "Approved #{$approval->id}, but that calling campaign is not available.";
+        }
+
+        $result = app(VoiceCampaignService::class)->setStatus($campaign, $campaign->status === 'paused' ? 'resume' : 'start', $user, 'soci');
+
+        return $result['ok']
+            ? "Calling is on for {$campaign->name}. Calls are made on weekdays within calling hours. ".url('/ai-calling/campaigns')
+            : "Approved #{$approval->id}, but no calls will be made yet: {$result['message']}";
     }
 
     private function launchCampaignInboxAi(AiActionApproval $approval, User $user): string

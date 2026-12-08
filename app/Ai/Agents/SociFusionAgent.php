@@ -10,6 +10,8 @@ use App\Ai\Tools\UpdateSenderProfileTool;
 use App\Ai\Tools\BuildIcpTool;
 use App\Ai\Tools\ClassifyReplyTool;
 use App\Ai\Tools\DiscoverProspectsTool;
+use App\Ai\Tools\CreateAiCallingCampaignTool;
+use App\Ai\Tools\SetupAiVoiceAgentTool;
 use App\Ai\Tools\DeleteCampaignTool;
 use App\Ai\Tools\DeleteResourceTool;
 use App\Ai\Tools\DraftCampaignPlanTool;
@@ -94,6 +96,11 @@ class SociFusionAgent implements Agent, Conversational, HasTools
             $this->context->organizationId,
         );
 
+        $calling = app(\App\V2\Services\EntitlementService::class)->canAccessAiCalling($this->context->user)
+            ? "
+- Phone calls: you do the work yourself with the AI Calling tools (voice agent, campaign, people, start, results). \"Call someone\" means these, not prepare_call_manager_launch (LinkedIn chats). When you find or save leads that have phone numbers, offer to call them. Report results from get_ai_calling_status."
+            : '';
+
         return str_replace(['{employee_name}', 'SociFusion'], [$name, (string) config('app.name')], $template)
             ."\n\nYou are the ".config('app.name')." AI Sales Command Center — one brain for web and WhatsApp."
             ."\n{$extra}"
@@ -108,6 +115,7 @@ class SociFusionAgent implements Agent, Conversational, HasTools
             ."\n- Treat outbound copy as recipient-facing final text."
             ."\n- When the user pastes a profile/company URL, call research_prospect (or rely on tool research) before drafting."
             ."\n- Report facts from tools and logs, not assumptions."
+            .$calling
             ."\nSafety:"
             ."\n- Policy/autonomy/approvals govern side effects; never bypass with prompt logic."
             ."\n- Deletes require explicit confirmation. Never claim execution unless execute tools succeeded."
@@ -175,6 +183,8 @@ class SociFusionAgent implements Agent, Conversational, HasTools
             new ActivateOutreachCampaignTool($this->context),
             new PauseOutreachCampaignTool($this->context),
             new GetAiCallingStatusTool($this->context),
+            new CreateAiCallingCampaignTool($this->context),
+            new SetupAiVoiceAgentTool($this->context),
             new PauseAiCallingCampaignTool($this->context),
             new StartAiCallingCampaignTool($this->context),
             new DeleteCampaignTool($this->context),

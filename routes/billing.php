@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\V2\ProviderWebhookController;
 use App\Http\Controllers\Web\BonusWebController;
+use App\Http\Controllers\Web\FeatureRequestWebController;
 use App\Http\Controllers\Web\LicenseSignupWebController;
 use App\Http\Controllers\Webhooks\JvzooWebhookController;
 use Illuminate\Support\Facades\Route;
@@ -32,9 +33,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     foreach (config('billing.upgrade_pages', []) as $entitlement => $page) {
-        Route::inertia('upgrades/'.$page['slug'], 'upgrades/'.$page['component'])
+        Route::inertia('upgrades/'.$page['slug'], 'upgrades/'.$page['component'], $page['props'] ?? [])
             ->middleware('entitlement:'.$entitlement)->name('upgrades.'.$page['slug']);
     }
+
+    Route::post('upgrades/feature-requests', [FeatureRequestWebController::class, 'store'])
+        ->middleware(['entitlement:FeatureRequest', 'throttle:5,1'])->name('upgrades.feature-requests.store');
 
     Route::get('affiliate-campaign-vault', [BonusWebController::class, 'affiliateCampaignVault'])
         ->middleware('entitlement:AffiliateCampaignVault')->name('addons.affiliate-campaign-vault');

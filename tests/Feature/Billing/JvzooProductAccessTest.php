@@ -19,9 +19,9 @@ class JvzooProductAccessTest extends TestCase
 
     private const FULL = ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier'];
 
-    private const ENTERPRISE = ['FE', 'Reseller', 'WhiteLabel', 'WhiteLabelLicense', 'AffiliateOffers', 'FeatureRequest', 'VipSession', 'BlueprintVault'];
+    private const ENTERPRISE = ['FE', 'Reseller', 'WhiteLabel', 'AffiliateOffers', 'FeatureRequest', 'VipSession', 'BlueprintVault'];
 
-    private const PAGES = ['white-label-license', 'affiliate-offers', 'feature-requests', 'vip-activation-session', 'campaign-blueprint-vault'];
+    private const PAGES = ['affiliate-offers', 'feature-requests', 'vip-activation-session', 'campaign-blueprint-vault'];
 
     protected function setUp(): void
     {
@@ -151,14 +151,14 @@ class JvzooProductAccessTest extends TestCase
         }
     }
 
-    public function test_enterprise_buyer_gets_the_five_pages_and_the_white_label_tool(): void
+    public function test_enterprise_buyer_gets_the_four_pages_and_the_white_label_tool(): void
     {
         $this->seed(ProductSeeder::class);
         $this->post('/webhooks/jvzoo', $this->ipn('467205', 'vip@example.com', 'TX-VIP'))->assertOk();
         $buyer = User::query()->where('email', 'vip@example.com')->firstOrFail();
         Mail::assertSent(\App\Mail\WelcomeLicenseMail::class, fn ($mail) => str_contains($mail->render(), route('login')));
 
-        $this->actingAs($buyer)->get('/dashboard')->assertInertia(fn ($page) => $page->has('upgradePages', 5));
+        $this->actingAs($buyer)->get('/dashboard')->assertInertia(fn ($page) => $page->has('upgradePages', 4));
         foreach (self::PAGES as $slug) {
             $this->actingAs($buyer)->get('/upgrades/'.$slug)->assertOk();
         }

@@ -19,7 +19,6 @@ return [
         'ProfitMultiplier',
         'AiCalling', // add-on: AI Calling (also included in Bundle)
         'WhiteLabel', // the white label tool: sold with the enterprise product, or switched on by an admin
-        'WhiteLabelLicense',
         'AffiliateOffers',
         'FeatureRequest',
         'VipSession',
@@ -31,7 +30,7 @@ return [
         'fe' => ['FE'],
         'reseller' => ['FE', 'Reseller'],
         'full' => ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier'], // older full access; not sold
-        'enterprise' => ['FE', 'Reseller', 'WhiteLabel', 'WhiteLabelLicense', 'AffiliateOffers', 'FeatureRequest', 'VipSession', 'BlueprintVault'],
+        'enterprise' => ['FE', 'Reseller', 'WhiteLabel', 'AffiliateOffers', 'FeatureRequest', 'VipSession', 'BlueprintVault'],
     ],
 
     /*
@@ -39,11 +38,11 @@ return [
      * 'component' is the file in resources/js/pages/upgrades. No other licence includes them.
      */
     'upgrade_pages' => [
-        'WhiteLabelLicense' => ['title' => 'White-Label Enterprise License', 'slug' => 'white-label-license', 'component' => 'WhiteLabelLicense'],
         'AffiliateOffers' => ['title' => '30 Proven Affiliate Offers', 'slug' => 'affiliate-offers', 'component' => 'AffiliateOffers'],
         'FeatureRequest' => ['title' => 'New Feature Request Privilege', 'slug' => 'feature-requests', 'component' => 'FeatureRequest'],
         'VipSession' => ['title' => 'VIP Campaign Activation Session', 'slug' => 'vip-activation-session', 'component' => 'VipSession'],
-        'BlueprintVault' => ['title' => 'Campaign Blueprint Vault', 'slug' => 'campaign-blueprint-vault', 'component' => 'BlueprintVault'],
+        'BlueprintVault' => ['title' => 'Campaign Blueprint Vault', 'slug' => 'campaign-blueprint-vault', 'component' => 'BlueprintVault',
+            'props' => ['downloadUrl' => 'https://mega.nz/file/bhli0YhT#4G1UxMfvvQYjJdtEat4_LV3twV09-5revisyzg3llFQ']],
         'DfyAgencyAccelerator' => ['title' => 'DFY Agency Accelerator', 'slug' => 'dfy-agency-accelerator', 'component' => 'DfyAgencyAccelerator'],
     ],
 

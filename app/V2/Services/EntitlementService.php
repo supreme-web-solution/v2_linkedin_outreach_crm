@@ -8,7 +8,7 @@ class EntitlementService
 {
     /** @var list<string> */
     public const ALL = ['FE', 'Bundle', 'Reseller', 'AffiliateCampaignVault', 'ProfitMultiplier', 'AiCalling', 'WhiteLabel',
-        'WhiteLabelLicense', 'AffiliateOffers', 'FeatureRequest', 'VipSession', 'BlueprintVault', 'DfyAgencyAccelerator'];
+        'AffiliateOffers', 'FeatureRequest', 'VipSession', 'BlueprintVault', 'DfyAgencyAccelerator'];
 
     public function isPlatformAdmin(User $user): bool
     {

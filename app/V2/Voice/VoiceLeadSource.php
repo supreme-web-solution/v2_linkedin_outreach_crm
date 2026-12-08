@@ -157,6 +157,69 @@ class VoiceLeadSource
     }
 
     /**
+     * People in any of the user's lists matching a name or company, one per phone number.
+     *
+     * @return list<array{name: ?string, phone: string, company: ?string, job_title: ?string}>
+     */
+    public function find(int $userId, string $search, int $limit = 6): array
+    {
+        $overlay = $this->overlayPhones($userId);
+        $found = [];
+
+        foreach (collect($this->ownLists($userId))->groupBy('src') as $src => $group) {
+            foreach ($this->people($group->all(), (string) $src, $overlay, [], $search) as $person) {
+                if ($person['phone'] === null) {
+                    continue;
+                }
+                $found[$person['phone']] ??= [
+                    'name' => $person['name'],
+                    'phone' => $person['phone'],
+                    'company' => $person['company'],
+                    'job_title' => $person['job_title'],
+                ];
+                if (count($found) === $limit) {
+                    break 2;
+                }
+            }
+        }
+
+        return array_values($found);
+    }
+
+    /**
+     * People with a callable number that is not among the given ones.
+     *
+     * @param  array<string, true>  $taken  numbers to leave out
+     * @return list<array{name: ?string, phone: string, company: ?string, job_title: ?string}>
+     */
+    public function uncalled(int $userId, array $taken, int $limit): array
+    {
+        $overlay = $this->overlayPhones($userId);
+        $rows = [];
+
+        foreach (collect($this->ownLists($userId))->groupBy('src') as $src => $group) {
+            foreach ($this->people($group->all(), (string) $src, $overlay) as $person) {
+                $phone = $person['phone'];
+                if ($phone === null || isset($taken[$phone])) {
+                    continue;
+                }
+                $rows[$phone] ??= ['name' => $person['name'], 'phone' => $phone, 'company' => $person['company'], 'job_title' => $person['job_title']];
+                if (count($rows) >= $limit) {
+                    break 2;
+                }
+            }
+        }
+
+        return array_values($rows);
+    }
+
+    /** Every list of the user's, whole, for selected(). */
+    public function everything(int $userId): array
+    {
+        return array_map(fn (array $l) => ['list_id' => $l['list_id'], 'src' => $l['src'], 'select_all' => true], $this->ownLists($userId));
+    }
+
+    /**
      * Totals across all of the user's lists: how many people can be called now, how many
      * have a number without a country code, and how many have no number yet.
      *

@@ -2,10 +2,15 @@
 
 namespace App\Ai\Tools;
 
+use App\Models\VoiceAgent;
 use App\Models\VoiceAppointment;
+use App\Models\VoiceCallSession;
+use App\Models\VoicePhoneNumber;
 use App\Models\VoiceCampaign;
 use App\Models\VoiceSetting;
 use App\V2\Ai\Enums\AiToolPermission;
+use App\V2\Ai\Services\AiEmployeeSettingsService;
+use App\V2\Voice\VoiceLeadSource;
 use App\V2\Voice\VoiceTracking;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Tools\Request;
@@ -25,7 +30,7 @@ class GetAiCallingStatusTool extends GatedTool
 
     public function description(): Stringable|string
     {
-        return 'Get AI Calling status: calls, qualified leads, booked appointments, opt-outs, credits, running campaigns and upcoming appointments.';
+        return 'Get AI Calling status: calls, qualified leads, booked appointments, opt-outs, credits, campaigns, upcoming appointments, recent call results, voice agents, phone numbers, how many leads can be called, and whether the AI calls on its own.';
     }
 
     public function schema(JsonSchema $schema): array
@@ -56,6 +61,14 @@ class GetAiCallingStatusTool extends GatedTool
             'summary' => app(VoiceTracking::class)->dashboardSummary($orgId, $days),
             'emergency_stop_on' => (bool) (config('ai_calling.kill_switch') || VoiceSetting::query()->where('organization_id', $orgId)->value('kill_switch')),
             'campaigns' => $campaigns,
+            'voice_agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', '!=', VoiceAgent::STATUS_DELETED)->get(['name', 'status'])->toArray(),
+            'phone_numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->where('status', 'active')->pluck('e164')->all(),
+            'leads' => app(VoiceLeadSource::class)->summary($this->context->user->id),
+            'calls_leads_on_its_own' => (bool) app(AiEmployeeSettingsService::class)->for($this->context->user, $orgId)->auto_call,
+            'recent_calls' => VoiceCallSession::query()->where('organization_id', $orgId)->countsAsCall()->with('contact:id,name')
+                ->latest('id')->limit(10)->get()
+                ->map(fn (VoiceCallSession $c) => ['who' => $c->contact?->name, 'status' => $c->status, 'outcome' => $c->outcome, 'summary' => mb_substr((string) $c->summary, 0, 300), 'seconds' => $c->duration_seconds])
+                ->all(),
             'upcoming_appointments' => $upcoming,
             'url' => url('/ai-calling'),
         ];

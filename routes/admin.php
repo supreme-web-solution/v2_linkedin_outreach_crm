@@ -7,6 +7,7 @@ use App\Http\Controllers\Web\AdminDomainsWebController;
 use App\Http\Controllers\Web\AdminErrorLogWebController;
 use App\Http\Controllers\Web\AdminUsersWebController;
 use App\Http\Controllers\Web\AdminWebhookEventsWebController;
+use App\Http\Controllers\Web\FeatureRequestWebController;
 use App\Http\Controllers\Web\ResellerUsersWebController;
 use App\Http\Controllers\Web\WhiteLabelWebController;
 use Illuminate\Support\Facades\Route;
@@ -32,6 +33,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('domains/{whiteLabel}/check', [AdminDomainsWebController::class, 'check'])->whereNumber('whiteLabel')->name('admin.domains.check');
         Route::delete('domains/{whiteLabel}', [AdminDomainsWebController::class, 'destroy'])->whereNumber('whiteLabel')->name('admin.domains.destroy');
         Route::delete('domains/unlinked/{hostnameId}', [AdminDomainsWebController::class, 'destroyUnlinked'])->name('admin.domains.unlinked');
+
+        Route::get('feature-requests', [FeatureRequestWebController::class, 'index'])->name('admin.feature-requests');
 
         Route::get('ai-calling-settings', [AdminAiCallingSettingsWebController::class, 'index'])->name('admin.ai-calling-settings');
         Route::put('ai-calling-settings', [AdminAiCallingSettingsWebController::class, 'update'])->name('admin.ai-calling-settings.update');

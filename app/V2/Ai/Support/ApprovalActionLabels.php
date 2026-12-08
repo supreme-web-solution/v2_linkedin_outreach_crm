@@ -31,6 +31,7 @@ final class ApprovalActionLabels
             self::isCsvImport($tool, $type) => 'Import',
             self::isEnrichment($tool, $type) => 'Enrich',
             self::isIcp($tool, $type) => 'Save ICP',
+            $tool === 'start_ai_calling_campaign' => 'Start calling',
             default => 'Launch',
         };
 
@@ -52,6 +53,7 @@ final class ApprovalActionLabels
             self::isIcp($tool, $type) => 'ICP plan ready',
             in_array($type, ['strategy', 'campaign'], true)
                 || in_array($tool, ['propose_strategy', 'draft_campaign_plan'], true) => 'Outreach plan ready',
+            $tool === 'start_ai_calling_campaign' => 'Calls ready to start',
             default => 'Action ready to confirm',
         };
 

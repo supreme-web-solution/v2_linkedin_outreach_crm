@@ -149,6 +149,8 @@ class WebChatTurnProgressService
     /** @var array<string, string> */
     private const TOOL_STATUS_LABELS = [
         'discover_prospects' => 'Finding prospects…',
+        'create_ai_calling_campaign' => 'Setting up the calling campaign…',
+        'setup_ai_voice_agent' => 'Setting up the voice agent…',
         'find_prospects' => 'Finding prospects…',
         'get_sales_brief' => 'Checking your pipeline…',
         'get_weekly_sales_brief' => 'Pulling your weekly brief…',

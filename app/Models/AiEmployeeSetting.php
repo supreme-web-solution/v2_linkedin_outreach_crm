@@ -18,6 +18,8 @@ class AiEmployeeSetting extends Model
         'employee_name',
         'allowed_execute_tools',
         'meta',
+        'auto_call',
+        'auto_call_campaign_id',
     ];
 
     protected function casts(): array
@@ -28,6 +30,7 @@ class AiEmployeeSetting extends Model
             'autonomy_level' => 'integer',
             'allowed_execute_tools' => 'array',
             'meta' => 'array',
+            'auto_call' => 'boolean',
         ];
     }
 

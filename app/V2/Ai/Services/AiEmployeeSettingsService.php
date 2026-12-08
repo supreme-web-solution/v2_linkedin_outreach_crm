@@ -6,6 +6,7 @@ use App\Models\AiEmployeeSetting;
 use App\Models\User;
 use App\V2\Ai\Enums\AiAutonomyLevel;
 use App\V2\Ai\Enums\AiToolPermission;
+use App\V2\Voice\VoiceAutoCaller;
 
 class AiEmployeeSettingsService
 {
@@ -184,7 +185,21 @@ class AiEmployeeSettingsService
             $row->meta = $meta;
         }
 
+        $autoCall = array_key_exists('auto_call', $data) ? (bool) $data['auto_call'] : null;
+        if ($autoCall !== null) {
+            $row->auto_call = $autoCall;
+            $timezone = (string) ($data['timezone'] ?? '');
+            if ($autoCall && in_array($timezone, timezone_identifiers_list(), true)) {
+                $row->meta = ['auto_call_timezone' => $timezone] + (array) $row->meta;
+            }
+        }
+
         $row->save();
+
+        if ($autoCall !== null) {
+            $caller = app(VoiceAutoCaller::class);
+            $autoCall ? $caller->resume($row) : $caller->pause($row);
+        }
 
         return $row->fresh();
     }

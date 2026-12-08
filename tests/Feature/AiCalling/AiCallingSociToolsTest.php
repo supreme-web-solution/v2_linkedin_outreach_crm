@@ -75,7 +75,7 @@ class AiCallingSociToolsTest extends TestCase
         $registry = app(ToolPolicyRegistry::class);
         $this->assertSame('read', $registry->policyFor('get_ai_calling_status')['action_class']);
         $this->assertSame('external', $registry->policyFor('pause_ai_calling_campaign')['action_class']);
-        $this->assertSame('external', $registry->policyFor('start_ai_calling_campaign')['action_class']);
+        $this->assertSame('prepare', $registry->policyFor('start_ai_calling_campaign')['action_class']);
         $this->assertContains('pause_ai_calling_campaign', config('socifusion_ai.default_allowed_execute_tools'));
         $this->assertNotContains('start_ai_calling_campaign', config('socifusion_ai.default_allowed_execute_tools'));
     }
@@ -105,9 +105,10 @@ class AiCallingSociToolsTest extends TestCase
         $this->assertSame('soci', $log->meta['via']);
     }
 
+    /** The account's own "call on its own" switch. */
     private function allowStart(): void
     {
-        $this->context->settings->forceFill(['allowed_execute_tools' => ['pause_ai_calling_campaign', 'start_ai_calling_campaign']])->save();
+        $this->context->settings->forceFill(['auto_call' => true])->save();
     }
 
     public function test_start_is_not_auto_allowed_by_default(): void
@@ -116,7 +117,8 @@ class AiCallingSociToolsTest extends TestCase
 
         $res = $this->useTool(new StartAiCallingCampaignTool($this->context), ['campaign_id' => $campaign->id]);
 
-        $this->assertFalse($res['ok']);
+        $this->assertFalse($res['data']['started']);
+        $this->assertNotEmpty($res['data']['approval_id']);
         $this->assertSame('draft', $campaign->fresh()->status);
     }
 

@@ -191,6 +191,8 @@ class AiActionHistoryService
             'pause_outreach_campaign' => 'Paused campaign',
             'pause_ai_calling_campaign' => 'Paused AI Calling campaign',
             'start_ai_calling_campaign' => 'Started AI Calling campaign',
+            'create_ai_calling_campaign' => 'Created AI Calling campaign',
+            'setup_ai_voice_agent' => 'Set up AI voice agent',
             'get_ai_calling_status' => 'Checked AI Calling status',
             'activate_outreach_campaign' => 'Activated campaign',
             'move_lead_to_nurture' => 'Moved lead to nurture',
