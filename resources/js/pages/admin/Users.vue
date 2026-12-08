@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
+import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { Loader2, LogIn, Pencil, Plus, Search, Shield, Trash2, UserPlus, Users, KeyRound } from '@lucide/vue';
+import ListPagination from '@/components/crm/ListPagination.vue';
 import AppToolbarButton from '@/components/crm/AppToolbarButton.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -393,25 +394,7 @@ function toggleEntitlement(key: string, checked?: boolean | 'indeterminate') {
                     </tr>
                 </tbody>
             </table>
-            <div class="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 text-sm text-muted-foreground">
-                <span>{{ users.total }} users total</span>
-                <div class="flex gap-2">
-                    <Link
-                        v-if="users.prev_page_url"
-                        :href="users.prev_page_url"
-                        class="rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
-                    >
-                        Previous
-                    </Link>
-                    <Link
-                        v-if="users.next_page_url"
-                        :href="users.next_page_url"
-                        class="rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-muted"
-                    >
-                        Next
-                    </Link>
-                </div>
-            </div>
+            <ListPagination :paginator="users" label="users" />
         </div>
     </div>
 

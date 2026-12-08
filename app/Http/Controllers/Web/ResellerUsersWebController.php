@@ -34,7 +34,7 @@ class ResellerUsersWebController extends Controller
             $query->where('email', 'like', '%'.$search.'%');
         }
 
-        $users = $query->paginate(15)->through(fn (User $u) => [
+        $users = $query->paginate(15)->withQueryString()->through(fn (User $u) => [
             'id' => $u->id,
             'name' => $u->name,
             'email' => $u->email,
