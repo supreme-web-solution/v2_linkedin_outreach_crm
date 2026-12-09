@@ -70,6 +70,7 @@ const props = defineProps<{
     }[];
     shared_numbers?: boolean;
     callback_number?: string | null;
+    daily_allowance?: { limit: number; used: number } | null;
     own_numbers?: {
         id: number;
         e164: string;
@@ -396,6 +397,34 @@ const statCards = [
                     campaigns use them automatically, so there is nothing to
                     set up.
                 </p>
+                <div
+                    v-if="daily_allowance"
+                    class="mb-4 rounded-xl border bg-background p-3"
+                >
+                    <div class="flex items-center justify-between text-sm">
+                        <span class="font-medium">Calls today</span>
+                        <span class="tabular-nums text-muted-foreground"
+                            >{{ Math.min(daily_allowance.used, daily_allowance.limit) }}
+                            of {{ daily_allowance.limit }}</span
+                        >
+                    </div>
+                    <div class="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                        <div
+                            class="h-full rounded-full bg-primary"
+                            :style="{
+                                width:
+                                    Math.min(
+                                        100,
+                                        (daily_allowance.used / daily_allowance.limit) * 100,
+                                    ) + '%',
+                            }"
+                        ></div>
+                    </div>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                        Test calls do not count. When you reach the limit,
+                        campaigns pause and carry on tomorrow.
+                    </p>
+                </div>
                 <form
                     v-if="shared_numbers"
                     class="mb-4 rounded-xl border bg-background p-3"

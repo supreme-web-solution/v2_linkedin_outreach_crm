@@ -94,6 +94,26 @@ class AiCallingSharedCallbacksTest extends TestCase
         Carbon::setTestNow();
     }
 
+    public function test_test_calls_do_not_count_toward_the_daily_cap_and_usage_is_shown(): void
+    {
+        Carbon::setTestNow('2026-12-09 12:00:00');
+        config()->set('ai_calling.numbers.shared_mode', true);
+        config()->set('ai_calling.numbers.shared_daily_calls', 5);
+        $campaign = $this->campaign();
+        $this->callSession($campaign, $this->contact('+447700900111'), 'real-1');
+        $this->callSession($campaign, $this->contact('+447700900222'), VoiceCallSession::TEST_KEY_PREFIX.'t1');
+
+        $allowance = app(VoiceComplianceGate::class)->dailyAllowance($this->org->id, 'UTC');
+        $this->assertSame(['limit' => 5, 'used' => 1], $allowance);
+
+        $page = $this->actingAs($this->user)->get('/ai-calling')->assertOk();
+        $this->assertSame(5, $page->inertiaProps('daily_allowance')['limit']);
+
+        config()->set('ai_calling.numbers.shared_mode', false);
+        $this->assertNull(app(VoiceComplianceGate::class)->dailyAllowance($this->org->id, 'UTC'));
+        Carbon::setTestNow();
+    }
+
     public function test_a_customer_saves_and_clears_a_callback_number(): void
     {
         $this->actingAs($this->user)->put('/ai-calling/callback-number', ['callback_number' => '+234 801 234 5678'])->assertSessionHasNoErrors();

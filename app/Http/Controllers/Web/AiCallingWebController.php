@@ -116,6 +116,7 @@ class AiCallingWebController extends Controller
             // The platform owner runs the numbers: nothing to buy or connect here.
             'shared_numbers' => app(VoiceNumberPicker::class)->shared(),
             'callback_number' => VoiceSetting::query()->where('organization_id', $orgId)->value('callback_number'),
+            'daily_allowance' => app(\App\V2\Voice\VoiceComplianceGate::class)->dailyAllowance($orgId, $this->user()->timezone ?: 'UTC'),
             // Numbers this workspace had before shared numbers were turned on: idle, and can be removed.
             'own_numbers' => app(VoiceNumberPicker::class)->shared()
                 ? VoicePhoneNumber::query()->ownedBy($orgId)->latest()->get(['id', 'e164', 'label', 'status', 'forward_to'])

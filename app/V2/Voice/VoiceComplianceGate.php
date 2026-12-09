@@ -112,13 +112,36 @@ class VoiceComplianceGate
         // On shared numbers the platform owner caps what one workspace may make in a day, over all its campaigns.
         if (config('ai_calling.numbers.shared_mode')) {
             $cap = app(AiCallingSettings::class)->forOrganization((int) $campaign->organization_id)['max_daily_calls'];
-            if ($cap > 0 && VoiceCallSession::query()->countsAsCall()->where('organization_id', $campaign->organization_id)
-                ->where('created_at', '>=', $startOfDay)->when($sessionId, fn ($q) => $q->whereKeyNot($sessionId))->count() >= $cap) {
+            if ($cap > 0 && $this->callsToday((int) $campaign->organization_id, $startOfDay, $sessionId) >= $cap) {
                 return ['type' => 'defer', 'reason' => 'workspace_daily_limit'];
             }
         }
 
         return null;
+    }
+
+    /** Calls a workspace has made since $since. Test calls from the Agents page are not counted. */
+    public function callsToday(int $organizationId, CarbonInterface $since, ?int $exceptSessionId = null): int
+    {
+        return VoiceCallSession::query()->countsAsCall()->where('organization_id', $organizationId)
+            ->where('idempotency_key', 'not like', VoiceCallSession::TEST_KEY_PREFIX.'%')
+            ->where('created_at', '>=', $since)
+            ->when($exceptSessionId, fn ($q) => $q->whereKeyNot($exceptSessionId))->count();
+    }
+
+    /** What a workspace may still make today on shared numbers, or null when there is no limit. @return array{limit: int, used: int}|null */
+    public function dailyAllowance(int $organizationId, string $timezone): ?array
+    {
+        if (! config('ai_calling.numbers.shared_mode')) {
+            return null;
+        }
+        $cap = app(AiCallingSettings::class)->forOrganization($organizationId)['max_daily_calls'];
+        if ($cap <= 0) {
+            return null;
+        }
+        $start = now()->setTimezone($timezone)->startOfDay()->utc();
+
+        return ['limit' => $cap, 'used' => $this->callsToday($organizationId, $start)];
     }
 
     /** The person's own zone: as saved, else from their country code. Null when neither says. */
