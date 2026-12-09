@@ -49,6 +49,22 @@ const initial = Object.fromEntries(props.settings.map((s) => [s.key, s.value ?? 
 const values = reactive<Record<string, unknown>>({ ...initial });
 const saving = ref(false);
 
+// Settings that only matter while another one is on (true) or off (false). They are hidden otherwise,
+// so nothing looks like it works on its own when it does not.
+const dependsOn: Record<string, { key: string; on: boolean }> = {
+    shared_daily_calls: { key: 'shared_numbers', on: true },
+    allow_number_purchase: { key: 'shared_numbers', on: false },
+    max_numbers: { key: 'shared_numbers', on: false },
+    number_monthly_fee_credits: { key: 'shared_numbers', on: false },
+};
+const visible = (key: string) => {
+    const d = dependsOn[key];
+
+    return !d || Boolean(values[d.key]) === d.on;
+};
+const shown = (group: string) => props.settings.filter((x) => x.group === group && visible(x.key));
+const sharedOn = computed(() => Boolean(values.shared_numbers));
+
 const changed = computed(() => props.settings.filter((s) => values[s.key] !== initial[s.key]).map((s) => s.key));
 
 function save() {
@@ -88,7 +104,7 @@ function saveOrg(o: Org) {
             address, publish each agent again.
         </div>
 
-        <section v-for="g in groups" :key="g.key" class="rounded-xl border border-border bg-card shadow-sm">
+        <section v-for="g in groups.filter((x) => shown(x.key).length)" :key="g.key" class="rounded-xl border border-border bg-card shadow-sm">
             <header class="flex items-center gap-3 border-b border-border p-4">
                 <div class="flex size-9 items-center justify-center rounded-xl border border-border bg-white shadow-sm dark:bg-muted">
                     <component :is="g.icon" class="size-4 text-primary" />
@@ -102,7 +118,7 @@ function saveOrg(o: Org) {
                 </Button>
             </header>
             <div class="divide-y divide-border">
-                <div v-for="s in settings.filter((x) => x.group === g.key)" :key="s.key" class="flex flex-wrap items-center justify-between gap-4 p-4">
+                <div v-for="s in shown(g.key)" :key="s.key" class="flex flex-wrap items-center justify-between gap-4 p-4">
                     <div class="min-w-0 flex-1 basis-64">
                         <div class="text-sm font-medium">{{ s.label }}</div>
                         <div class="text-xs text-muted-foreground">{{ s.hint }}</div>
@@ -161,8 +177,8 @@ function saveOrg(o: Org) {
                             <option value="on">Unlimited</option>
                             <option value="off">Uses credits</option>
                         </AppSelect>
-                        <input v-model="rows[o.id].max_numbers" type="number" min="0" placeholder="Max numbers" class="h-9 w-32 rounded-md border bg-background px-3 text-sm" />
-                        <input v-model="rows[o.id].max_daily_calls" type="number" min="0" placeholder="Calls a day" aria-label="Calls a day on shared numbers" class="h-9 w-32 rounded-md border bg-background px-3 text-sm" />
+                        <input v-if="!sharedOn" v-model="rows[o.id].max_numbers" type="number" min="0" placeholder="Max numbers" class="h-9 w-32 rounded-md border bg-background px-3 text-sm" />
+                        <input v-if="sharedOn" v-model="rows[o.id].max_daily_calls" type="number" min="0" placeholder="Calls a day" aria-label="Calls a day on shared numbers" class="h-9 w-32 rounded-md border bg-background px-3 text-sm" />
                         <Button size="sm" @click="saveOrg(o)">Save</Button>
                     </div>
                 </div>
