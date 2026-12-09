@@ -53,7 +53,7 @@ interface VoiceProviderInterface
     public function getCall(string $callId): array;
 
     /** Register a SIP-trunked number so the provider can dial out through it. */
-    public function importNumber(string $e164, string $terminationUri, string $username, string $password, ?string $outboundAgentId = null): void;
+    public function importNumber(string $e164, string $terminationUri, string $username, string $password, ?string $outboundAgentId = null, ?string $inboundWebhookUrl = null): void;
 
     /** Forget an imported number. Succeeds if it is not there. */
     public function deleteNumber(string $e164): void;

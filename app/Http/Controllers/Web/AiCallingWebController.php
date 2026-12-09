@@ -115,6 +115,7 @@ class AiCallingWebController extends Controller
             'numbers' => VoicePhoneNumber::query()->availableTo($orgId)->latest()->get(['id', 'e164', 'label', 'status', 'forward_to']),
             // The platform owner runs the numbers: nothing to buy or connect here.
             'shared_numbers' => app(VoiceNumberPicker::class)->shared(),
+            'callback_number' => VoiceSetting::query()->where('organization_id', $orgId)->value('callback_number'),
             // Numbers this workspace had before shared numbers were turned on: idle, and can be removed.
             'own_numbers' => app(VoiceNumberPicker::class)->shared()
                 ? VoicePhoneNumber::query()->ownedBy($orgId)->latest()->get(['id', 'e164', 'label', 'status', 'forward_to'])
@@ -1054,6 +1055,25 @@ class AiCallingWebController extends Controller
         $this->audit('number_removed', "Removed the number {$e164}", 'phone_number', $id, ['released' => $released], 'warning');
 
         return back()->with('success', 'Number removed.');
+    }
+
+    /** Where people who ring the shared numbers back are put through to. */
+    public function saveCallbackNumber(Request $request, VoiceNumberService $numbers): RedirectResponse
+    {
+        $request->merge(['callback_number' => preg_replace('/[\s().-]+/', '', (string) $request->input('callback_number')) ?: null]);
+        $to = $request->validate(
+            ['callback_number' => ['nullable', 'regex:/^\+[1-9]\d{6,14}$/']],
+            ['callback_number.regex' => 'Enter the full number, starting with + and the country code.'],
+        )['callback_number'] ?? null;
+
+        if ($to !== null && VoicePhoneNumber::query()->where('e164', $to)->exists()) {
+            return back()->withErrors(['callback_number' => 'Enter a phone you can answer, not one of the calling numbers.']);
+        }
+
+        VoiceSetting::query()->updateOrCreate(['organization_id' => $this->orgId()], ['callback_number' => $to]);
+        $this->audit('callback_number_set', $to ? "Callbacks now go to {$to}" : 'Callback number removed', 'organization', $this->orgId());
+
+        return back()->with('success', $to ? "People who call back are now put through to {$to}." : 'Callback number removed.');
     }
 
     /** Choose the phone that rings when someone calls a number back, or stop forwarding. */

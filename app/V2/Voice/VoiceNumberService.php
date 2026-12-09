@@ -457,7 +457,9 @@ class VoiceNumberService
             $trunk = $this->zernio->createRetellTrunk('Socifusion '.$e164);
             $this->zernio->attachNumberToTrunk($zernioNumberId, $trunk['id']);
             $attached = true;
-            $this->provider->importNumber($e164, $trunk['termination_uri'], $trunk['username'], $trunk['password'], $outboundAgentId);
+            $this->provider->importNumber($e164, $trunk['termination_uri'], $trunk['username'], $trunk['password'], $outboundAgentId,
+                // Shared numbers: callers who ring back are matched to the workspace that called them.
+                $shared && ($base = PublicUrl::base()) ? $base.'/api/v2/provider-events/retell-inbound' : null);
 
             $number->forceFill(['zernio_trunk_id' => $trunk['id'], 'status' => 'active'])->save();
             // A shared number is paid for by the platform, not by any workspace.

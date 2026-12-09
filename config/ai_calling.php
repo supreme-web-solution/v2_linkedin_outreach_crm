@@ -48,6 +48,8 @@ return [
         // Let customers get a brand-new number from the app (billed monthly to the platform account).
         'allow_purchase' => (bool) env('AI_CALLING_ALLOW_NUMBER_PURCHASE', true),
         // Everyone calls from the numbers the platform owner bought; customers cannot get their own.
+        // Calls one workspace may make a day on shared numbers. 0 = no limit.
+        'shared_daily_calls' => (int) env('AI_CALLING_SHARED_DAILY_CALLS', 0),
         'shared_mode' => (bool) env('AI_CALLING_SHARED_NUMBERS', false),
         'max_per_organization' => (int) env('AI_CALLING_MAX_NUMBERS', 3),
         // Credits charged per number when added and every month after (0 = free).

@@ -233,6 +233,7 @@ Route::middleware(['auth', 'verified', 'entitlement:FE'])->group(function () use
         Route::post('numbers', [$c, 'connectNumber'])->name('numbers.connect');
         Route::post('numbers/buy', [$c, 'buyNumber'])->name('numbers.buy');
         Route::post('numbers/id-check', [$c, 'startNumberIdCheck'])->middleware('throttle:10,1')->name('numbers.id-check');
+        Route::put('callback-number', [$c, 'saveCallbackNumber'])->middleware('throttle:10,1')->name('callback-number');
         Route::put('numbers/{id}/forwarding', [$c, 'forwardNumber'])->whereNumber('id')->middleware('throttle:10,1')->name('numbers.forwarding');
         Route::delete('numbers/{id}', [$c, 'destroyNumber'])->whereNumber('id')->name('numbers.destroy');
     });

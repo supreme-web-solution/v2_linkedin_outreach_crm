@@ -41,6 +41,7 @@ Route::prefix('provider-events')->group(function () {
     Route::post('/unipile', [ProviderWebhookController::class, 'unipile']);
     Route::post('/zernio', ZernioWebhookController::class);
     Route::post('/retell', \App\Http\Controllers\V2\RetellWebhookController::class);
+    Route::post('/retell-inbound', \App\Http\Controllers\V2\RetellInboundController::class);
     Route::post('/retell-tools/{tool}', \App\Http\Controllers\V2\RetellToolsController::class)
         ->where('tool', 'check_availability|book_appointment');
 });

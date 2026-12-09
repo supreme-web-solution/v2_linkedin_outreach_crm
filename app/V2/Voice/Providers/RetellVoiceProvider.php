@@ -237,7 +237,7 @@ class RetellVoiceProvider implements VoiceProviderInterface
         ])->values()->all();
     }
 
-    public function importNumber(string $e164, string $terminationUri, string $username, string $password, ?string $outboundAgentId = null): void
+    public function importNumber(string $e164, string $terminationUri, string $username, string $password, ?string $outboundAgentId = null, ?string $inboundWebhookUrl = null): void
     {
         $body = [
             'phone_number' => $e164,
@@ -248,6 +248,11 @@ class RetellVoiceProvider implements VoiceProviderInterface
         ];
         if ($outboundAgentId) {
             $body['outbound_agents'] = [['agent_id' => $outboundAgentId, 'weight' => 1]];
+        }
+
+        if ($inboundWebhookUrl) {
+            // Retell asks this address who should answer each incoming call.
+            $body['inbound_webhook_url'] = $inboundWebhookUrl;
         }
 
         $this->check($this->http()->post('/import-phone-number', $body), 'import number');

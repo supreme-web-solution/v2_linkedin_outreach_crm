@@ -27,6 +27,7 @@ class AiCallingSettings
             'unlimited' => ['path' => 'ai_calling.billing.unlimited', 'type' => 'bool', 'group' => 'plan', 'label' => 'Unlimited calling', 'hint' => 'Calls never wait for credits. Usage is still recorded. Individual workspaces can override this.'],
             'kill_switch' => ['path' => 'ai_calling.kill_switch', 'type' => 'bool', 'group' => 'plan', 'label' => 'Emergency stop (everyone)', 'hint' => 'Stops all AI calling for every workspace immediately.'],
             'shared_numbers' => ['path' => 'ai_calling.numbers.shared_mode', 'type' => 'bool', 'group' => 'numbers', 'label' => 'Everyone uses the shared numbers', 'hint' => 'Customers stop getting their own numbers and all calling uses the numbers you buy under Calling numbers.'],
+            'shared_daily_calls' => ['path' => 'ai_calling.numbers.shared_daily_calls', 'type' => 'int', 'group' => 'numbers', 'label' => 'Calls per workspace per day (shared numbers)', 'hint' => 'The most calls one workspace can make in a day while everyone uses shared numbers. 0 = no limit. Individual workspaces can override this.'],
             'allow_number_purchase' => ['path' => 'ai_calling.numbers.allow_purchase', 'type' => 'bool', 'group' => 'numbers', 'label' => 'Customers can get new numbers', 'hint' => 'When off, they can only pick numbers that already exist. New numbers are billed monthly to your carrier account.'],
             'max_numbers' => ['path' => 'ai_calling.numbers.max_per_organization', 'type' => 'int', 'group' => 'numbers', 'label' => 'Numbers per workspace', 'hint' => 'The most numbers one workspace can have.'],
             'number_monthly_fee_credits' => ['path' => 'ai_calling.numbers.monthly_fee_credits', 'type' => 'float', 'group' => 'numbers', 'label' => 'Monthly fee per number (credits)', 'hint' => '0 = free. Charged when a number is added and every month after. Not charged in unlimited mode.'],
@@ -102,14 +103,15 @@ class AiCallingSettings
         return $out;
     }
 
-    /** Settings for one workspace: its own override if set, otherwise the platform value. @return array{unlimited: bool, max_numbers: int} */
+    /** Settings for one workspace: its own override if set, otherwise the platform value. @return array{unlimited: bool, max_numbers: int, max_daily_calls: int} */
     public function forOrganization(?int $organizationId): array
     {
-        $row = $organizationId ? VoiceSetting::query()->where('organization_id', $organizationId)->first(['unlimited', 'max_numbers']) : null;
+        $row = $organizationId ? VoiceSetting::query()->where('organization_id', $organizationId)->first(['unlimited', 'max_numbers', 'max_daily_calls']) : null;
 
         return [
             'unlimited' => $row?->unlimited !== null ? (bool) $row->unlimited : (bool) config('ai_calling.billing.unlimited'),
             'max_numbers' => $row?->max_numbers !== null ? (int) $row->max_numbers : (int) config('ai_calling.numbers.max_per_organization'),
+            'max_daily_calls' => $row?->max_daily_calls !== null ? (int) $row->max_daily_calls : (int) config('ai_calling.numbers.shared_daily_calls'),
         ];
     }
 

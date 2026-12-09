@@ -109,6 +109,15 @@ class VoiceComplianceGate
             return ['type' => 'defer', 'reason' => 'daily_limit_reached'];
         }
 
+        // On shared numbers the platform owner caps what one workspace may make in a day, over all its campaigns.
+        if (config('ai_calling.numbers.shared_mode')) {
+            $cap = app(AiCallingSettings::class)->forOrganization((int) $campaign->organization_id)['max_daily_calls'];
+            if ($cap > 0 && VoiceCallSession::query()->countsAsCall()->where('organization_id', $campaign->organization_id)
+                ->where('created_at', '>=', $startOfDay)->when($sessionId, fn ($q) => $q->whereKeyNot($sessionId))->count() >= $cap) {
+                return ['type' => 'defer', 'reason' => 'workspace_daily_limit'];
+            }
+        }
+
         return null;
     }
 

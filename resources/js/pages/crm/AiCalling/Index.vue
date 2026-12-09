@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AiCallingTabs from '@/components/ai-calling/AiCallingTabs.vue';
 import HeroPanel from '@/components/ai-calling/HeroPanel.vue';
@@ -69,6 +69,7 @@ const props = defineProps<{
         forward_to: string | null;
     }[];
     shared_numbers?: boolean;
+    callback_number?: string | null;
     own_numbers?: {
         id: number;
         e164: string;
@@ -77,6 +78,11 @@ const props = defineProps<{
         forward_to: string | null;
     }[];
 }>();
+
+const callback = useForm({ callback_number: props.callback_number ?? '' });
+function saveCallback() {
+    callback.put('/ai-calling/callback-number', { preserveScroll: true });
+}
 
 const steps = computed(() => [
     {
@@ -390,6 +396,41 @@ const statCards = [
                     campaigns use them automatically, so there is nothing to
                     set up.
                 </p>
+                <form
+                    v-if="shared_numbers"
+                    class="mb-4 rounded-xl border bg-background p-3"
+                    @submit.prevent="saveCallback"
+                >
+                    <label
+                        class="mb-1 block text-sm font-medium"
+                        for="callback-number"
+                        >When someone calls back, put them through to</label
+                    >
+                    <div class="flex flex-wrap items-center gap-2">
+                        <input
+                            id="callback-number"
+                            v-model="callback.callback_number"
+                            placeholder="+234 801 234 5678"
+                            class="h-9 w-64 rounded-md border bg-background px-3 text-sm"
+                        />
+                        <Button
+                            type="submit"
+                            size="sm"
+                            :disabled="callback.processing"
+                            >Save</Button
+                        >
+                    </div>
+                    <p
+                        v-if="callback.errors.callback_number"
+                        class="mt-1 text-xs text-red-600 dark:text-red-400"
+                    >
+                        {{ callback.errors.callback_number }}
+                    </p>
+                    <p class="mt-1 text-xs text-muted-foreground">
+                        Include the country code. Leave empty if you do not want
+                        callbacks put through.
+                    </p>
+                </form>
                 <ul
                     v-if="numbers.length && shared_numbers"
                     class="mb-2 grid gap-3 md:grid-cols-2"

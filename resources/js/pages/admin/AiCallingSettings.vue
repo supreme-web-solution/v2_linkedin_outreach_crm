@@ -32,6 +32,7 @@ interface Org {
     balance: number;
     unlimited: 'default' | 'on' | 'off';
     max_numbers: number | null;
+    max_daily_calls: number | null;
 }
 
 const props = defineProps<{ settings: Setting[]; orgs: Org[]; q: string; publicAddress: boolean }>();
@@ -61,15 +62,15 @@ function resetToDefault(key: string) {
 }
 
 const search = ref(props.q);
-const rows = reactive<Record<number, { unlimited: string; max_numbers: string | number | null }>>(
-    Object.fromEntries(props.orgs.map((o) => [o.id, { unlimited: o.unlimited, max_numbers: o.max_numbers }])),
+const rows = reactive<Record<number, { unlimited: string; max_numbers: string | number | null; max_daily_calls: string | number | null }>>(
+    Object.fromEntries(props.orgs.map((o) => [o.id, { unlimited: o.unlimited, max_numbers: o.max_numbers, max_daily_calls: o.max_daily_calls }])),
 );
 function find() {
     router.get('/admin/ai-calling-settings', search.value ? { q: search.value } : {}, { preserveState: false });
 }
 function saveOrg(o: Org) {
     const r = rows[o.id];
-    router.put('/admin/ai-calling-settings/organization', { organization_id: o.id, unlimited: r.unlimited, max_numbers: r.max_numbers === '' ? null : r.max_numbers }, { preserveScroll: true });
+    router.put('/admin/ai-calling-settings/organization', { organization_id: o.id, unlimited: r.unlimited, max_numbers: r.max_numbers === '' ? null : r.max_numbers, max_daily_calls: r.max_daily_calls === '' ? null : r.max_daily_calls }, { preserveScroll: true });
 }
 </script>
 
@@ -151,6 +152,7 @@ function saveOrg(o: Org) {
                             <option value="off">Uses credits</option>
                         </AppSelect>
                         <input v-model="rows[o.id].max_numbers" type="number" min="0" placeholder="Max numbers" class="h-9 w-32 rounded-md border bg-background px-3 text-sm" />
+                        <input v-model="rows[o.id].max_daily_calls" type="number" min="0" placeholder="Calls a day" aria-label="Calls a day on shared numbers" class="h-9 w-32 rounded-md border bg-background px-3 text-sm" />
                         <Button size="sm" @click="saveOrg(o)">Save</Button>
                     </div>
                 </div>

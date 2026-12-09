@@ -27,7 +27,7 @@ class AdminAiCallingSettingsWebController extends Controller
             ->with('activeUsers')
             ->orderBy('name')->limit(20)->get(['id', 'name'])
             ->map(function ($o) use ($credits, $q) {
-                $row = VoiceSetting::query()->where('organization_id', $o->id)->first(['unlimited', 'max_numbers']);
+                $row = VoiceSetting::query()->where('organization_id', $o->id)->first(['unlimited', 'max_numbers', 'max_daily_calls']);
 
                 return [
                     'id' => $o->id,
@@ -36,6 +36,7 @@ class AdminAiCallingSettingsWebController extends Controller
                     'balance' => round($credits->balance($o->id), 2),
                     'unlimited' => $row?->unlimited === null ? 'default' : ($row->unlimited ? 'on' : 'off'),
                     'max_numbers' => $row?->max_numbers,
+                    'max_daily_calls' => $row?->max_daily_calls,
                 ];
             });
 
@@ -73,6 +74,7 @@ class AdminAiCallingSettingsWebController extends Controller
             'organization_id' => ['required', 'integer', 'exists:v2_organizations,id'],
             'unlimited' => ['required', 'in:default,on,off'],
             'max_numbers' => ['nullable', 'integer', 'min:0', 'max:1000'],
+            'max_daily_calls' => ['nullable', 'integer', 'min:0', 'max:100000'],
         ]);
 
         $orgId = (int) $data['organization_id'];
@@ -83,10 +85,11 @@ class AdminAiCallingSettingsWebController extends Controller
                 default => null,
             },
             'max_numbers' => $data['max_numbers'] ?? null,
+            'max_daily_calls' => $data['max_daily_calls'] ?? null,
         ]);
 
         app(VoiceAudit::class)->user($request->user(), $orgId, 'org_settings_changed', 'Workspace AI Calling plan changed by an admin', null, null, [
-            'unlimited' => $data['unlimited'], 'max_numbers' => $data['max_numbers'] ?? null,
+            'unlimited' => $data['unlimited'], 'max_numbers' => $data['max_numbers'] ?? null, 'max_daily_calls' => $data['max_daily_calls'] ?? null,
         ], 'warning');
 
         return back()->with('success', 'Workspace updated.');

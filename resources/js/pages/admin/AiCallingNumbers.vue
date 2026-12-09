@@ -237,7 +237,7 @@ function saveForward(n: SharedNumber) {
                     </div>
                     <form v-if="n.status === 'active'" class="flex flex-wrap items-center gap-2" @submit.prevent="saveForward(n)">
                         <PhoneForwarded class="size-4 text-muted-foreground" />
-                        <label class="text-xs text-muted-foreground" :for="`fw${n.id}`">When someone calls this number back, ring</label>
+                        <label class="text-xs text-muted-foreground" :for="`fw${n.id}`">When nobody matches a callback, ring</label>
                         <input
                             :id="`fw${n.id}`"
                             v-model="forwards[n.id]"

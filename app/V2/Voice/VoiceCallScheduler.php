@@ -156,7 +156,7 @@ class VoiceCallScheduler
                 $stats['deferred']++;
                 $waits[$verdict['reason']] = ($waits[$verdict['reason']] ?? 0) + 1;
                 // Campaign-wide conditions (limits, credits, kill switch) will not change per contact.
-                if (in_array($verdict['reason'], ['global_kill_switch', 'org_kill_switch', 'insufficient_credits', 'daily_limit_reached', 'campaign_not_running'], true)) {
+                if (in_array($verdict['reason'], ['global_kill_switch', 'org_kill_switch', 'insufficient_credits', 'daily_limit_reached', 'workspace_daily_limit', 'campaign_not_running'], true)) {
                     break;
                 }
 
@@ -248,6 +248,7 @@ class VoiceCallScheduler
             'timezone_unknown' => "{$people} has no time zone yet (add a timezone or a country code), so they cannot be called",
             'outside_calling_hours' => "{$people} outside calling hours in their local time",
             'daily_limit_reached' => 'daily call limit reached, resumes tomorrow',
+            'workspace_daily_limit' => 'your daily calling limit is reached, calls resume tomorrow',
             'insufficient_credits' => 'no credits left (top up to continue)',
             'global_kill_switch', 'org_kill_switch' => 'the emergency stop is on',
             'addon_not_active' => 'AI Calling is not active on the owner\'s account',
