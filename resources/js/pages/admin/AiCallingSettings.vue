@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import FlashBanner from '@/components/ui/FlashBanner.vue';
-import { Head, router } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import { Building2, Coins, Gauge, Link2, Phone, SlidersHorizontal } from '@lucide/vue';
 import { computed, reactive, ref } from 'vue';
 import AppSelect from '@/components/ui/AppSelect.vue';
@@ -93,10 +93,13 @@ function saveOrg(o: Org) {
                 <div class="flex size-9 items-center justify-center rounded-xl border border-border bg-white shadow-sm dark:bg-muted">
                     <component :is="g.icon" class="size-4 text-primary" />
                 </div>
-                <div>
+                <div class="min-w-0 flex-1">
                     <h2 class="font-medium">{{ g.title }}</h2>
                     <p class="text-xs text-muted-foreground">{{ g.blurb }}</p>
                 </div>
+                <Button v-if="g.key === 'numbers'" as-child size="sm" variant="outline">
+                    <Link href="/admin/ai-calling-numbers">Buy or manage numbers</Link>
+                </Button>
             </header>
             <div class="divide-y divide-border">
                 <div v-for="s in settings.filter((x) => x.group === g.key)" :key="s.key" class="flex flex-wrap items-center justify-between gap-4 p-4">
@@ -104,6 +107,13 @@ function saveOrg(o: Org) {
                         <div class="text-sm font-medium">{{ s.label }}</div>
                         <div class="text-xs text-muted-foreground">{{ s.hint }}</div>
                         <button v-if="s.customised" type="button" class="mt-1 text-xs text-primary hover:underline" @click="resetToDefault(s.key)">Use built-in default</button>
+                        <div
+                            v-if="s.key === 'shared_numbers' && values[s.key]"
+                            class="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm"
+                        >
+                            Next step: buy or add the numbers everyone will call from.
+                            <Link href="/admin/ai-calling-numbers" class="font-medium text-primary hover:underline">Go to Calling numbers →</Link>
+                        </div>
                     </div>
                     <div class="shrink-0">
                         <Switch v-if="s.type === 'bool'" :model-value="Boolean(values[s.key])" @update:model-value="(v: boolean) => (values[s.key] = v)" />
