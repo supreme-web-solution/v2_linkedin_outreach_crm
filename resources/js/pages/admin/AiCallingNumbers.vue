@@ -66,6 +66,18 @@ const pendingText = {
     declined: 'Not approved',
 };
 
+// The carrier's raw errors are not readable, so the common ones are put in plain words.
+function explain(error: string | null): string {
+    if (!error) return '';
+    if (/WhatsApp verification/i.test(error)) {
+        return 'This number is in the middle of a WhatsApp verification at your number provider, so it cannot be used for calls yet. Wait for that to finish (or finish it there), then press Try again.';
+    }
+    if (/already in use|in use by/i.test(error)) {
+        return 'This number is already attached to something else at your number provider.';
+    }
+    return 'The number provider could not finish setting this number up. Press Try again, and contact support if it keeps happening.';
+}
+
 const active = computed(() => props.numbers.filter((n) => n.status === 'active'));
 const busy = ref<string | null>(null);
 
@@ -226,14 +238,17 @@ function saveForward(n: SharedNumber) {
                                 >{{ n.status === 'active' ? 'Ready' : n.status === 'error' ? 'Needs attention' : 'Setting up' }}</span>
                             </div>
                             <div v-if="n.label" class="text-xs text-muted-foreground">{{ n.label }}</div>
-                            <div v-if="n.last_error && n.status !== 'active'" class="mt-1 text-xs text-red-600 dark:text-red-400">{{ n.last_error }}</div>
+                            <div v-if="n.last_error && n.status !== 'active'" class="mt-1 max-w-xl text-xs text-red-600 dark:text-red-400">{{ explain(n.last_error) }}</div>
                         </div>
                         <div v-if="removing === n.id" class="flex items-center gap-2 text-sm">
                             <span class="text-muted-foreground">Stop everyone calling from this number?</span>
                             <Button size="sm" variant="destructive" :disabled="busy === `rm${n.id}`" @click="remove(n)">Remove</Button>
                             <Button size="sm" variant="outline" @click="removing = null">Keep</Button>
                         </div>
-                        <Button v-else size="sm" variant="outline" @click="removing = n.id"><Trash2 class="size-4" /> Remove</Button>
+                        <div v-else class="flex items-center gap-2">
+                            <Button v-if="n.status === 'error'" size="sm" :disabled="busy === n.e164" @click="connect(n.e164)">Try again</Button>
+                            <Button size="sm" variant="outline" @click="removing = n.id"><Trash2 class="size-4" /> Remove</Button>
+                        </div>
                     </div>
                     <form v-if="n.status === 'active'" class="flex flex-wrap items-center gap-2" @submit.prevent="saveForward(n)">
                         <PhoneForwarded class="size-4 text-muted-foreground" />
