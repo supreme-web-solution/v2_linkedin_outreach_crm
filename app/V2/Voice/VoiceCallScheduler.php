@@ -96,7 +96,7 @@ class VoiceCallScheduler
     {
         $stats = ['queued' => 0, 'blocked' => 0, 'deferred' => 0];
 
-        if (! $campaign->agent || $campaign->agent->status !== 'published' || ! $campaign->phoneNumber || $campaign->phoneNumber->status !== 'active') {
+        if (! $campaign->agent || $campaign->agent->status !== 'published' || ! app(VoiceNumberPicker::class)->ready($campaign)) {
             $this->logWaiting($campaign, ['agent_or_number_not_ready' => 1]);
 
             return $stats;
@@ -163,6 +163,13 @@ class VoiceCallScheduler
                 continue;
             }
 
+            $from = app(VoiceNumberPicker::class)->forCall($campaign, $contact->phone_e164);
+            if (! $from) {
+                // Nothing to call from (a number was removed meanwhile): the same for every other person too.
+                $waits['no_number'] = ($waits['no_number'] ?? 0) + 1;
+                break;
+            }
+
             $attempt = $cc->attempts + 1;
             // A call cancelled before it was dialed (campaign paused or stopped, a stop switch...) has
             // used up its key without using up the attempt, so the next one takes a new key.
@@ -178,7 +185,7 @@ class VoiceCallScheduler
                     'agent_id' => $campaign->agent_id,
                     'agent_version' => $campaign->agent->version,
                     'provider' => 'retell',
-                    'from_number' => $campaign->phoneNumber->e164,
+                    'from_number' => $from->e164,
                     'to_number' => $contact->phone_e164,
                     'status' => 'queued',
                     'attempt_number' => $attempt,

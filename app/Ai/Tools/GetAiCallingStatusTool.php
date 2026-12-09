@@ -62,7 +62,7 @@ class GetAiCallingStatusTool extends GatedTool
             'emergency_stop_on' => (bool) (config('ai_calling.kill_switch') || VoiceSetting::query()->where('organization_id', $orgId)->value('kill_switch')),
             'campaigns' => $campaigns,
             'voice_agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', '!=', VoiceAgent::STATUS_DELETED)->get(['name', 'status'])->toArray(),
-            'phone_numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->where('status', 'active')->pluck('e164')->all(),
+            'phone_numbers' => VoicePhoneNumber::query()->availableTo($orgId)->where('status', 'active')->pluck('e164')->all(),
             'leads' => app(VoiceLeadSource::class)->summary($this->context->user->id),
             'calls_leads_on_its_own' => (bool) app(AiEmployeeSettingsService::class)->for($this->context->user, $orgId)->auto_call,
             'recent_calls' => VoiceCallSession::query()->where('organization_id', $orgId)->countsAsCall()->with('contact:id,name')

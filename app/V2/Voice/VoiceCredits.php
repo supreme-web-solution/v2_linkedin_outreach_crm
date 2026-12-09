@@ -19,6 +19,10 @@ class VoiceCredits
     {
         $fee = (float) config('ai_calling.numbers.monthly_fee_credits');
         $org = (int) $number->organization_id;
+        // Shared numbers are paid for by the platform; while they are in use, workspaces' own idle numbers cost nothing.
+        if ($number->shared || $org === 0 || config('ai_calling.numbers.shared_mode')) {
+            return 0.0;
+        }
         if ($fee <= 0 || $this->unlimited($org) || ($number->fee_charged_at && $number->fee_charged_at->gt(now()->subMonth()))) {
             return 0.0;
         }

@@ -184,6 +184,7 @@ const adminNavItems = computed<NavItem[]>(() => {
         items.push({ title: 'Feature requests', href: '/admin/feature-requests', icon: MessageSquarePlus });
         items.push({ title: 'AI Calling settings', href: '/admin/ai-calling-settings', icon: Settings });
         items.push({ title: 'AI Calling credits', href: '/admin/ai-calling-credits', icon: Coins });
+        items.push({ title: 'Calling numbers', href: '/admin/ai-calling-numbers', icon: Phone });
         items.push({
             title: 'Errors',
             icon: AlertTriangle,

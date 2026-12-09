@@ -106,7 +106,7 @@ class VoiceAutoCaller
     {
         $orgId = (int) $setting->organization_id;
         $agent = VoiceAgent::query()->where('organization_id', $orgId)->where('status', 'published')->latest('id')->first();
-        $number = VoicePhoneNumber::query()->where('organization_id', $orgId)->where('status', 'active')->first();
+        $number = VoicePhoneNumber::query()->availableTo($orgId)->where('status', 'active')->first();
         $timezone = (string) ($setting->meta['auto_call_timezone'] ?? $setting->user->timezone);
 
         // Never call on a guessed time zone.

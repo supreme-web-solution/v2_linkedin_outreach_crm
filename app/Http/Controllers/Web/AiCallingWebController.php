@@ -23,6 +23,7 @@ use App\V2\Voice\VoiceCampaignService;
 use App\V2\Voice\VoiceContactImporter;
 use App\V2\Voice\VoiceCredits;
 use App\V2\Voice\VoiceLeadSource;
+use App\V2\Voice\VoiceNumberPicker;
 use App\V2\Voice\VoiceNumberService;
 use App\V2\Voice\VoiceProviderInterface;
 use App\V2\Voice\VoiceRecording;
@@ -55,6 +56,8 @@ use function Illuminate\Support\defer;
 class AiCallingWebController extends Controller
 {
     /** How many rows each list shows at a time, so pages stay quick however much there is. */
+    private const SHARED_NUMBERS_MESSAGE = 'Calling numbers are provided for you, so there is nothing to set up here.';
+
     public const PER_PAGE = ['agents' => 12, 'campaigns' => 10, 'appointments' => 20, 'history' => 25, 'ledger' => 20, 'activity' => 30];
 
     private function user(): User
@@ -105,11 +108,17 @@ class AiCallingWebController extends Controller
             'setup' => [
                 'ready' => $provider->configured() && $zernio->configured(),
                 'campaigns' => VoiceCampaign::query()->where('organization_id', $orgId)->count(),
-                'numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->where('status', 'active')->count(),
+                'numbers' => VoicePhoneNumber::query()->availableTo($orgId)->where('status', 'active')->count(),
                 'agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', 'published')->count(),
                 'credits' => $credits->unlimited($orgId) || $credits->balance($orgId) > 0,
             ],
-            'numbers' => VoicePhoneNumber::query()->where('organization_id', $orgId)->latest()->get(['id', 'e164', 'label', 'status', 'forward_to']),
+            'numbers' => VoicePhoneNumber::query()->availableTo($orgId)->latest()->get(['id', 'e164', 'label', 'status', 'forward_to']),
+            // The platform owner runs the numbers: nothing to buy or connect here.
+            'shared_numbers' => app(VoiceNumberPicker::class)->shared(),
+            // Numbers this workspace had before shared numbers were turned on: idle, and can be removed.
+            'own_numbers' => app(VoiceNumberPicker::class)->shared()
+                ? VoicePhoneNumber::query()->ownedBy($orgId)->latest()->get(['id', 'e164', 'label', 'status', 'forward_to'])
+                : [],
         ]);
     }
 
@@ -250,7 +259,7 @@ class AiCallingWebController extends Controller
 
     private function activeNumbers(): Collection
     {
-        return VoicePhoneNumber::query()->where('organization_id', $this->orgId())->where('status', 'active')->get(['id', 'e164', 'label']);
+        return VoicePhoneNumber::query()->availableTo($this->orgId())->where('status', 'active')->get(['id', 'e164', 'label']);
     }
 
     /** This workspace's agents, without the deleted ones. */
@@ -314,6 +323,7 @@ class AiCallingWebController extends Controller
             'campaigns' => $campaigns,
             'agents' => VoiceAgent::query()->where('organization_id', $orgId)->where('status', 'published')->get(['id', 'name', 'business_name', 'template']),
             'numbers' => $this->activeNumbers(),
+            'shared_numbers' => app(VoiceNumberPicker::class)->shared(),
             'defaults' => config('ai_calling.defaults'),
             'timezone' => $this->user()->timezone ?: 'UTC',
             'timezones' => $this->timezoneChoices(),
@@ -348,7 +358,10 @@ class AiCallingWebController extends Controller
         $d = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'agent_id' => ['required', Rule::exists('voice_agents', 'id')->where('organization_id', $orgId)->whereNot('status', VoiceAgent::STATUS_DELETED)],
-            'phone_number_id' => ['required', Rule::exists('voice_phone_numbers', 'id')->where('organization_id', $orgId)],
+            // With shared numbers the platform picks the number for each call, so none is chosen here.
+            'phone_number_id' => app(VoiceNumberPicker::class)->shared()
+                ? ['prohibited']
+                : ['required', Rule::exists('voice_phone_numbers', 'id')->where('organization_id', $orgId)->where('shared', 0)],
             'objective' => ['required', Rule::in(['lead_qualification', 'appointment_booking', 'follow_up', 'event_registration'])],
             'timezone' => ['required', 'timezone:all'],
             'calling_hours_start' => ['required', 'date_format:H:i'],
@@ -623,9 +636,9 @@ class AiCallingWebController extends Controller
         if ($campaign->agent?->status !== 'published' && ! empty($d['agent_id'])) {
             $campaign->agent()->associate($this->agentQuery()->where('status', 'published')->findOrFail($d['agent_id']));
         }
-        if ($campaign->phoneNumber?->status !== 'active' && ! empty($d['phone_number_id'])) {
+        if (! app(VoiceNumberPicker::class)->shared() && $campaign->phoneNumber?->status !== 'active' && ! empty($d['phone_number_id'])) {
             $campaign->phoneNumber()->associate(VoicePhoneNumber::query()
-                ->where('organization_id', $this->orgId())->where('status', 'active')->findOrFail($d['phone_number_id']));
+                ->ownedBy($this->orgId())->where('status', 'active')->findOrFail($d['phone_number_id']));
         }
     }
 
@@ -637,7 +650,7 @@ class AiCallingWebController extends Controller
 
         $validator = Validator::make($request->all(), [
             'agent_id' => ['required', 'integer'],
-            'phone_number_id' => ['required', 'integer'],
+            'phone_number_id' => [app(VoiceNumberPicker::class)->shared() ? 'nullable' : 'required', 'integer'],
             'to' => ['required', 'string', 'max:40'],
             'name' => ['nullable', 'string', 'max:80'],
         ], [
@@ -656,7 +669,12 @@ class AiCallingWebController extends Controller
         }
 
         $agent = $this->agentQuery()->findOrFail($d['agent_id']);
-        $number = VoicePhoneNumber::query()->where('organization_id', $this->orgId())->findOrFail($d['phone_number_id']);
+        $number = app(VoiceNumberPicker::class)->shared()
+            ? app(VoiceNumberPicker::class)->forDestination($to)
+            : VoicePhoneNumber::query()->ownedBy($this->orgId())->findOrFail($d['phone_number_id']);
+        if (! $number) {
+            return response()->json(['message' => 'No calling number is set up yet. Please contact support.'], 422);
+        }
 
         try {
             $session = $calls->place($this->user(), $agent, $number, $to, $d['name'] ?? null);
@@ -915,6 +933,10 @@ class AiCallingWebController extends Controller
     /** Numbers this customer can pick (JSON, loaded when the picker opens). */
     public function freeNumbers(VoiceNumberService $numbers): JsonResponse
     {
+        if (app(VoiceNumberPicker::class)->shared()) {
+            return response()->json(['numbers' => [], 'can_buy' => false, 'message' => self::SHARED_NUMBERS_MESSAGE]);
+        }
+
         $canBuy = (bool) config('ai_calling.numbers.allow_purchase');
 
         try {
@@ -934,6 +956,10 @@ class AiCallingWebController extends Controller
 
     public function searchNumbers(Request $request, VoiceNumberService $numbers): JsonResponse
     {
+        if (app(VoiceNumberPicker::class)->shared()) {
+            return response()->json(['numbers' => [], 'message' => self::SHARED_NUMBERS_MESSAGE]);
+        }
+
         $d = $request->validate(['country' => ['required', 'alpha', 'size:2'], 'area_code' => ['nullable', 'string', 'max:20']]);
 
         try {
@@ -957,6 +983,10 @@ class AiCallingWebController extends Controller
     /** Pick a free number. */
     public function connectNumber(Request $request, VoiceNumberService $numbers): RedirectResponse
     {
+        if (app(VoiceNumberPicker::class)->shared()) {
+            return back()->with('error', self::SHARED_NUMBERS_MESSAGE);
+        }
+
         $d = $request->validate(['e164' => ['required', 'regex:/^\+[1-9]\d{6,14}$/'], 'label' => ['nullable', 'string', 'max:120']]);
 
         return $this->setUpNumber($d['e164'], fn () => $numbers->connectFree($this->orgId(), $d['e164'], $d['label'] ?? null), 'Number ready for calls.');
@@ -965,6 +995,10 @@ class AiCallingWebController extends Controller
     /** Get a brand-new number. */
     public function buyNumber(Request $request, VoiceNumberService $numbers): RedirectResponse
     {
+        if (app(VoiceNumberPicker::class)->shared()) {
+            return back()->with('error', self::SHARED_NUMBERS_MESSAGE);
+        }
+
         $d = $request->validate([
             'e164' => ['required', 'regex:/^\+[1-9]\d{6,14}$/'], 'country' => ['required', 'alpha', 'size:2'],
             'label' => ['nullable', 'string', 'max:120'], 'another' => ['boolean'],
@@ -976,6 +1010,10 @@ class AiCallingWebController extends Controller
     /** Send the user to verify their identity, for a country that requires it. */
     public function startNumberIdCheck(Request $request, VoiceNumberService $numbers): SymfonyResponse
     {
+        if (app(VoiceNumberPicker::class)->shared()) {
+            return back()->with('error', self::SHARED_NUMBERS_MESSAGE);
+        }
+
         $d = $request->validate(['country' => ['required', 'alpha', 'size:2']]);
         $country = strtoupper($d['country']);
 
@@ -998,7 +1036,7 @@ class AiCallingWebController extends Controller
 
     public function destroyNumber(int $id, VoiceNumberService $numbers): RedirectResponse
     {
-        $number = VoicePhoneNumber::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        $number = VoicePhoneNumber::query()->ownedBy($this->orgId())->findOrFail($id);
         $e164 = $number->e164;
 
         try {
@@ -1021,7 +1059,7 @@ class AiCallingWebController extends Controller
     /** Choose the phone that rings when someone calls a number back, or stop forwarding. */
     public function forwardNumber(Request $request, int $id, VoiceNumberService $numbers): RedirectResponse
     {
-        $number = VoicePhoneNumber::query()->where('organization_id', $this->orgId())->findOrFail($id);
+        $number = VoicePhoneNumber::query()->ownedBy($this->orgId())->findOrFail($id);
         // Numbers are often typed with spaces, brackets or dashes.
         $request->merge(['forward_to' => preg_replace('/[\s().-]+/', '', (string) $request->input('forward_to')) ?: null]);
         $to = $request->validate(

@@ -68,6 +68,14 @@ const props = defineProps<{
         status: string;
         forward_to: string | null;
     }[];
+    shared_numbers?: boolean;
+    own_numbers?: {
+        id: number;
+        e164: string;
+        label: string | null;
+        status: string;
+        forward_to: string | null;
+    }[];
 }>();
 
 const steps = computed(() => [
@@ -367,14 +375,49 @@ const statCards = [
                 v-if="numbers.length || allDone"
                 class="rounded-2xl border bg-card p-5 shadow-sm"
             >
-                <h2 class="mb-3 text-lg font-semibold">Your phone numbers</h2>
+                <h2 class="mb-3 text-lg font-semibold">
+                    {{
+                        shared_numbers
+                            ? 'Numbers your calls come from'
+                            : 'Your phone numbers'
+                    }}
+                </h2>
+                <p
+                    v-if="shared_numbers"
+                    class="mb-3 text-sm text-muted-foreground"
+                >
+                    These numbers are provided for you. Your agents and
+                    campaigns use them automatically, so there is nothing to
+                    set up.
+                </p>
                 <ul
-                    v-if="numbers.length"
+                    v-if="numbers.length && shared_numbers"
+                    class="mb-2 grid gap-3 md:grid-cols-2"
+                >
+                    <li
+                        v-for="n in numbers"
+                        :key="n.id"
+                        class="rounded-xl border bg-background p-3 text-sm"
+                    >
+                        <div class="font-medium tabular-nums">{{ n.e164 }}</div>
+                        <div
+                            v-if="n.label"
+                            class="text-xs text-muted-foreground"
+                        >
+                            {{ n.label }}
+                        </div>
+                    </li>
+                </ul>
+                <ul
+                    v-else-if="numbers.length"
                     class="mb-4 grid gap-3 md:grid-cols-2"
                 >
                     <NumberCard v-for="n in numbers" :key="n.id" :number="n" />
                 </ul>
-                <div v-if="numbers.length && setup.ready" class="border-t pt-4">
+                <div
+                    v-if="numbers.length && setup.ready && !shared_numbers"
+                    class="border-t pt-4"
+                >
                     <div class="mb-2 text-sm font-medium">
                         Add another number
                     </div>

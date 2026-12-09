@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Web\AdminAiCallingCreditsWebController;
+use App\Http\Controllers\Web\AdminAiCallingNumbersWebController;
 use App\Http\Controllers\Web\AdminAiCallingSettingsWebController;
 use App\Http\Controllers\Web\AdminAiErrorLogsWebController;
 use App\Http\Controllers\Web\AdminDomainsWebController;
@@ -41,6 +42,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('ai-calling-settings/organization', [AdminAiCallingSettingsWebController::class, 'updateOrganization'])->name('admin.ai-calling-settings.organization');
         Route::get('ai-calling-credits', [AdminAiCallingCreditsWebController::class, 'index'])->name('admin.ai-calling-credits');
         Route::post('ai-calling-credits', [AdminAiCallingCreditsWebController::class, 'grant'])->name('admin.ai-calling-credits.grant');
+
+        Route::get('ai-calling-numbers', [AdminAiCallingNumbersWebController::class, 'index'])->name('admin.ai-calling-numbers');
+        Route::put('ai-calling-numbers/mode', [AdminAiCallingNumbersWebController::class, 'toggle'])->name('admin.ai-calling-numbers.mode');
+        Route::get('ai-calling-numbers/search', [AdminAiCallingNumbersWebController::class, 'search'])->name('admin.ai-calling-numbers.search');
+        Route::post('ai-calling-numbers/connect', [AdminAiCallingNumbersWebController::class, 'connect'])->middleware('throttle:10,1')->name('admin.ai-calling-numbers.connect');
+        Route::post('ai-calling-numbers/buy', [AdminAiCallingNumbersWebController::class, 'buy'])->middleware('throttle:10,1')->name('admin.ai-calling-numbers.buy');
+        Route::post('ai-calling-numbers/id-check', [AdminAiCallingNumbersWebController::class, 'idCheck'])->name('admin.ai-calling-numbers.id-check');
+        Route::delete('ai-calling-numbers/{id}', [AdminAiCallingNumbersWebController::class, 'destroy'])->whereNumber('id')->name('admin.ai-calling-numbers.destroy');
+        Route::put('ai-calling-numbers/{id}/forward', [AdminAiCallingNumbersWebController::class, 'forward'])->whereNumber('id')->name('admin.ai-calling-numbers.forward');
 
         Route::get('ai-errors', [AdminAiErrorLogsWebController::class, 'index'])->name('admin.ai-errors');
         Route::get('error-log', [AdminErrorLogWebController::class, 'index'])->name('admin.error-log');

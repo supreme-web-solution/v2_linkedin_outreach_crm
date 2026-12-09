@@ -49,8 +49,29 @@ class VoiceNumberService
     {
         $this->requireConfigured();
 
+        return $this->describePending(fn ($n) => $this->askedForBy($n) === $organizationId);
+    }
+
+    /**
+     * Shared numbers the admin ordered that are not ready yet.
+     *
+     * @return list<array{e164: string, country: string, state: 'waiting'|'action'|'setup'|'declined', reason: ?string, verify_url: ?string}>
+     */
+    public function pendingSharedNumbers(): array
+    {
+        $this->requireConfigured();
+
+        return $this->describePending(fn ($n) => $this->isSharedOrder($n));
+    }
+
+    /**
+     * @param  \Closure(array): bool  $mine
+     * @return list<array{e164: string, country: string, state: 'waiting'|'action'|'setup'|'declined', reason: ?string, verify_url: ?string}>
+     */
+    private function describePending(\Closure $mine): array
+    {
         return collect($this->records())
-            ->filter(fn ($n) => $this->askedForBy($n) === $organizationId
+            ->filter(fn ($n) => $mine($n)
                 && in_array($n['status'], ['pending_payment', 'pending_regulatory', 'regulatory_declined', 'provisioning', 'verifying'], true))
             ->map(function ($n) {
                 $declined = $n['status'] === 'regulatory_declined';
@@ -130,6 +151,89 @@ class VoiceNumberService
         return rescue(fn () => $this->zernio->countriesNeedingIdCheck(), []);
     }
 
+    /**
+     * Numbers in the carrier account the admin can turn into shared numbers: ones ordered for sharing,
+     * or never given to a workspace, and not already connected.
+     *
+     * @return list<array{e164: string, country: string}>
+     */
+    public function sharedFree(): array
+    {
+        $this->requireConfigured();
+        $taken = VoicePhoneNumber::query()->whereIn('status', ['active', 'connecting'])->pluck('e164')->all();
+
+        return collect($this->records())
+            ->filter(fn ($n) => $n['status'] === 'active' && $n['e164'] !== ''
+                && ($this->isSharedOrder($n) || $this->askedForBy($n) === null)
+                && ! in_array($n['e164'], $taken, true))
+            ->map(fn ($n) => ['e164' => $n['e164'], 'country' => $n['country']])
+            ->values()->all();
+    }
+
+    /** Admin: where to verify an identity for a number in a regulated country, to be shared. */
+    public function startSharedIdCheck(string $country, string $returnUrl): string
+    {
+        $this->requireConfigured();
+        if (! in_array(strtoupper($country), $this->idCheckCountries(), true)) {
+            throw new NumberSetupException('Numbers in that country need no identity check. Search for one instead.');
+        }
+
+        return $this->zernio->idCheckLink($country, 'shared-id-'.Str::lower(Str::random(12)), $returnUrl, array_filter([
+            'companyName' => app(\App\V2\WhiteLabel\BrandContext::class)->platformName(),
+            'logoUrl' => str_starts_with($logo = asset('images/brand/app-logo.png'), 'https://') ? $logo : null,
+        ]));
+    }
+
+    /** Admin: connect a number already in the carrier account as a shared number. */
+    public function connectSharedFree(string $e164, ?string $label = null): VoicePhoneNumber
+    {
+        $this->requireConfigured();
+        $this->assertSharedNotTaken($e164);
+
+        $match = collect($this->sharedFree())->firstWhere('e164', $e164);
+        $record = collect($this->records())->firstWhere('e164', $e164);
+        if (! $match || ! $record) {
+            throw new NumberSetupException('That number is not available. Pick one from the list.');
+        }
+
+        return $this->connect(null, $e164, $record['id'], $label, null, true);
+    }
+
+    /** Admin: buy a brand-new number for everyone to share. */
+    public function buyShared(string $e164, string $country, ?string $label = null, bool $another = false): VoicePhoneNumber
+    {
+        $this->requireConfigured();
+        if (in_array(strtoupper($country), $this->idCheckCountries(), true)) {
+            throw new NumberSetupException(self::NEEDS_ID_CHECK);
+        }
+        $this->assertSharedNotTaken($e164);
+
+        try {
+            $bought = $this->zernio->purchase($e164, $country, 'shared-'.sha1($e164), $another);
+        } catch (ConnectionException $e) {
+            // No reply does not mean no sale: carry on if the number is already ours.
+            report($e);
+            $this->records = null;
+            $match = rescue(fn () => collect($this->records())->firstWhere('e164', $e164));
+            if (! $match) {
+                throw new NumberSetupException('Getting the number is taking longer than usual. Wait a minute, refresh this page and look under "Numbers you can add" before buying another one.');
+            }
+            $bought = ['id' => $match['id'], 'e164' => $e164];
+        }
+        if (isset($bought['kyc_url'])) {
+            throw new NumberSetupException(self::NEEDS_ID_CHECK);
+        }
+
+        return $this->connect(null, $bought['e164'], $bought['id'], $label, null, true);
+    }
+
+    private function assertSharedNotTaken(string $e164): void
+    {
+        if (VoicePhoneNumber::query()->where('e164', $e164)->whereIn('status', ['active', 'connecting'])->exists()) {
+            throw new NumberSetupException('That number is already in use.');
+        }
+    }
+
     /** Get a brand-new number, then connect it. */
     public function buyAndConnect(int $organizationId, string $e164, string $country, ?string $label = null, bool $another = false): VoicePhoneNumber
     {
@@ -188,7 +292,10 @@ class VoiceNumberService
                 if (filled($number->zernio_trunk_id)) {
                     $this->zernio->deleteTrunk((string) $number->zernio_trunk_id);
                 }
-                if ($record && $this->askedForBy($record) === (int) $number->organization_id) {
+                $ordered = $number->shared
+                    ? $record && $this->isSharedOrder($record)
+                    : $record && $this->askedForBy($record) === (int) $number->organization_id;
+                if ($ordered) {
                     $this->zernio->releaseNumber($carrierId);
                     $released = true;
                 }
@@ -228,6 +335,21 @@ class VoiceNumberService
 
     private function assertNotInUse(VoicePhoneNumber $number): void
     {
+        if ($number->shared) {
+            // Campaigns do not name a shared number: they use whichever is free. So removing the
+            // last one would leave every unfinished campaign with nothing to call from.
+            $others = VoicePhoneNumber::query()->shared()->where('status', 'active')->whereKeyNot($number->id)->exists();
+            if (config('ai_calling.numbers.shared_mode') && ! $others
+                && VoiceCampaign::query()->whereIn('status', VoiceAgent::BLOCKING_CAMPAIGN_STATUSES)->exists()) {
+                throw new NumberSetupException('This is the last shared number and some campaigns are still unfinished. Add another number first, or turn off shared numbers.');
+            }
+            if (VoiceCallSession::query()->where('from_number', $number->e164)->whereIn('status', VoiceCallSession::ACTIVE_STATUSES)->exists()) {
+                throw new NumberSetupException('A call from this number is still going. Try again when it ends.');
+            }
+
+            return;
+        }
+
         $campaign = VoiceCampaign::query()->where('phone_number_id', $number->id)
             ->whereIn('status', VoiceAgent::BLOCKING_CAMPAIGN_STATUSES)->first();
         if ($campaign) {
@@ -258,6 +380,8 @@ class VoiceNumberService
     {
         return array_values(array_filter($this->records(), fn ($n) => $n['status'] === 'active'
             && $n['e164'] !== ''
+            // Ordered by the admin for everyone: never offered to one workspace.
+            && ! $this->isSharedOrder($n)
             && in_array($this->askedForBy($n), [null, $organizationId], true)));
     }
 
@@ -265,6 +389,12 @@ class VoiceNumberService
     private function askedForBy(array $number): ?int
     {
         return preg_match('/^org(\d+)-/', $number['intent'], $m) ? (int) $m[1] : null;
+    }
+
+    /** Ordered by the admin to be shared by every workspace. */
+    private function isSharedOrder(array $number): bool
+    {
+        return str_starts_with((string) $number['intent'], 'shared-');
     }
 
     private function requireBuying(): void
@@ -306,14 +436,17 @@ class VoiceNumberService
         }
     }
 
-    public function connect(int $organizationId, string $e164, string $zernioNumberId, ?string $label = null, ?string $outboundAgentId = null): VoicePhoneNumber
+    /** @param  bool  $shared  a platform number for every workspace; $organizationId is then null */
+    public function connect(?int $organizationId, string $e164, string $zernioNumberId, ?string $label = null, ?string $outboundAgentId = null, bool $shared = false): VoicePhoneNumber
     {
         if (! $this->zernio->configured() || ! $this->provider->configured()) {
             throw new RuntimeException('Zernio and Retell API keys must both be configured.');
         }
 
         $number = VoicePhoneNumber::query()->updateOrCreate(
-            ['organization_id' => $organizationId, 'e164' => $e164],
+            $shared
+                ? ['shared' => true, 'e164' => $e164]
+                : ['shared' => false, 'organization_id' => $organizationId, 'e164' => $e164],
             // Importing starts the number afresh, so any forwarding it had is gone.
             ['label' => $label, 'zernio_number_id' => $zernioNumberId, 'status' => 'connecting', 'last_error' => null, 'forward_to' => null],
         );
@@ -327,7 +460,10 @@ class VoiceNumberService
             $this->provider->importNumber($e164, $trunk['termination_uri'], $trunk['username'], $trunk['password'], $outboundAgentId);
 
             $number->forceFill(['zernio_trunk_id' => $trunk['id'], 'status' => 'active'])->save();
-            app(VoiceCredits::class)->chargeNumberFee($number);
+            // A shared number is paid for by the platform, not by any workspace.
+            if (! $shared) {
+                app(VoiceCredits::class)->chargeNumberFee($number);
+            }
         } catch (Throwable $e) {
             // Free the number again so setting it up can simply be retried.
             if ($attached) {

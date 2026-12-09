@@ -11,6 +11,7 @@ use App\V2\Voice\VoiceAudit;
 use App\V2\Voice\VoiceCampaignService;
 use App\V2\Voice\VoiceContactImporter;
 use App\V2\Voice\VoiceLeadSource;
+use App\V2\Voice\VoiceNumberPicker;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Collection;
 use Laravel\Ai\Tools\Request;
@@ -97,7 +98,7 @@ class CreateAiCallingCampaignTool extends GatedTool
         return [
             'created' => true,
             'campaign' => ['id' => $campaign->id, 'name' => $campaign->name, 'status' => $campaign->status, 'url' => url('/ai-calling/campaigns')],
-            'calling_from' => $campaign->phoneNumber?->e164,
+            'calling_from' => $campaign->phoneNumber?->e164 ?? 'a shared calling number chosen for each person',
             'agent' => $campaign->agent?->name,
             'people_added' => $added['added'],
             'already_on_it' => $added['already'],
@@ -188,12 +189,17 @@ class CreateAiCallingCampaignTool extends GatedTool
             return $this->need('agent', $agent, 'There is no published voice agent yet. Offer to set one up with setup_ai_voice_agent.');
         }
 
-        $number = $this->pick(
-            VoicePhoneNumber::query()->where('organization_id', $orgId)->where('status', 'active')->get(),
+        // With shared numbers every campaign calls from the platform's numbers, so nothing is chosen.
+        $shared = app(VoiceNumberPicker::class)->shared();
+        $number = $shared ? null : $this->pick(
+            VoicePhoneNumber::query()->ownedBy($orgId)->where('status', 'active')->get(),
             'e164',
             (string) ($request['phone_number'] ?? ''),
         );
-        if (! $number instanceof VoicePhoneNumber) {
+        if ($shared && ! VoicePhoneNumber::query()->shared()->where('status', 'active')->exists()) {
+            return ['created' => false, 'message' => 'No calling number is set up yet. Tell the user to contact support.'];
+        }
+        if (! $shared && ! $number instanceof VoicePhoneNumber) {
             return $this->need('phone_number', $number, 'The user needs a phone number first. They add one in AI Calling: '.url('/ai-calling'));
         }
 
@@ -213,7 +219,7 @@ class CreateAiCallingCampaignTool extends GatedTool
             'name' => $name,
             'objective' => $objective,
             'agent_id' => $agent->id,
-            'phone_number_id' => $number->id,
+            'phone_number_id' => $number?->id,
             'timezone' => $timezone,
             'user_id' => $user->id,
             'organization_id' => $orgId,

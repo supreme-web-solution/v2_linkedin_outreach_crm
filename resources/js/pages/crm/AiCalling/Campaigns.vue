@@ -83,6 +83,7 @@ const props = defineProps<{
         template?: string;
     }[];
     numbers: { id: number; e164: string; label: string | null }[];
+    shared_numbers?: boolean;
     defaults: Record<string, any>;
     timezone: string;
     timezones: { value: string; label: string; sublabel: string }[];
@@ -155,7 +156,11 @@ const advanced = [
 ];
 
 function submit() {
-    form.post('/ai-calling/campaigns', {
+    // Calling numbers are provided for everyone, so the campaign names none.
+    form.transform((data) => ({
+        ...data,
+        phone_number_id: props.shared_numbers ? null : data.phone_number_id,
+    })).post('/ai-calling/campaigns', {
         preserveScroll: true,
         onSuccess: () => {
             showForm.value = false;
@@ -449,7 +454,7 @@ const chip = (active: boolean) => [
                         /></span>
                     </button>
                 </div>
-                <div class="mt-4 max-w-md">
+                <div v-if="!shared_numbers" class="mt-4 max-w-md">
                     <div class="mb-1.5 text-sm font-medium">Calls from</div>
                     <AppSelect
                         v-model="form.phone_number_id"

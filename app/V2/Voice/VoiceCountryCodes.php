@@ -24,6 +24,22 @@ class VoiceCountryCodes
         '978', '979', '980', '981', '982', '992', '993', '994', '995', '996', '998',
     ];
 
+    /** The calling code at the start of an international number such as +2348012345678, or null. */
+    public static function callingCodeOf(string $e164): ?string
+    {
+        $digits = ltrim($e164, '+');
+        static $lookup = null;
+        $lookup ??= array_flip(self::CODES);
+
+        for ($length = 3; $length >= 1; $length--) {
+            if (isset($lookup[substr($digits, 0, $length)])) {
+                return substr($digits, 0, $length);
+            }
+        }
+
+        return null;
+    }
+
     /** A number of digits with no "+": it has a country code, and is long enough to be international. */
     public static function withCountryCode(string $digits): ?string
     {
