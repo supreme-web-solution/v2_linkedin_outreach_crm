@@ -15,6 +15,11 @@ class HostedAuthLocationService
 {
     public function inferCountry(?User $user = null, ?Request $request = null): string
     {
+        $fixed = strtoupper(trim((string) config('services.unipile.proxy_country', '')));
+        if ($this->isIsoCountry($fixed)) {
+            return $fixed;
+        }
+
         $fromTimezone = $this->countryFromTimezone((string) ($user?->timezone ?? ''));
         if ($fromTimezone !== null) {
             return $fromTimezone;

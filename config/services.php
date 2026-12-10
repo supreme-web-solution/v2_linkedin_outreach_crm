@@ -174,6 +174,10 @@ return [
         'base_url' => env('UNIPILE_BASE_URL', 'https://api.unipile.com/v2'),
         // Last-resort ISO country if we cannot infer from the user's timezone or request.
         'default_country' => env('UNIPILE_DEFAULT_COUNTRY', 'US'),
+        // Proxy country used for every new connection. Unipile does not offer proxies in every country
+        // (Nigeria, for one, is refused for Instagram), so a fixed one avoids failed connections.
+        // Set it empty to go back to matching each person's own country.
+        'proxy_country' => env('UNIPILE_PROXY_COUNTRY', 'US'),
         'api_key' => env('UNIPILE_API_KEY'),
         'webhook_secret' => env('UNIPILE_WEBHOOK_SECRET'),
         // Paste this path in Unipile Dashboard → Webhooks (v2 event endpoint).

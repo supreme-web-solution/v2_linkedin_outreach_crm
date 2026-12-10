@@ -9,6 +9,23 @@ use Tests\TestCase;
 
 class HostedAuthLocationServiceTest extends TestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // These cover matching the person's own country, which applies when no fixed country is set.
+        config()->set('services.unipile.proxy_country', '');
+    }
+
+    public function test_a_fixed_proxy_country_is_used_for_everyone(): void
+    {
+        config()->set('services.unipile.proxy_country', 'us');
+        $service = new HostedAuthLocationService();
+
+        $this->assertSame('US', $service->inferCountry(new User(['timezone' => 'Africa/Lagos'])));
+        $context = $service->applyToContext([], new User(['timezone' => 'Africa/Lagos']), null, 'instagram');
+        $this->assertSame('US', $context['config']['instagram']['auto_proxy_config']['country']);
+    }
+
     public function test_timezone_beats_us_default(): void
     {
         $user = new User(['timezone' => 'Africa/Lagos']);
