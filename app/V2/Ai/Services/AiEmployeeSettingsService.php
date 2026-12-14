@@ -50,6 +50,13 @@ class AiEmployeeSettingsService
         return AiAutonomyLevel::tryFrom((int) $settings->autonomy_level) ?? AiAutonomyLevel::Assisted;
     }
 
+    /** In Copilot nothing goes to a prospect unless the user sends it. */
+    public function holdsForApproval(User $user, int $organizationId): bool
+    {
+        return $organizationId > 0
+            && $this->autonomy($this->for($user, $organizationId)) === AiAutonomyLevel::Copilot;
+    }
+
     public function mayRun(AiEmployeeSetting $settings, AiToolPermission $permission, string $toolName): bool
     {
         if ($this->isBlocked($settings)) {
@@ -217,10 +224,14 @@ class AiEmployeeSettingsService
 
     public function configureWorkspaceForGoal(User $user, int $organizationId, string $goalKey): AiEmployeeSetting
     {
-        return $this->updateForUser($user, $organizationId, [
-            'autonomy_level' => AiAutonomyLevel::Autopilot->value,
-            'allowed_execute_tools' => $this->defaultExecuteTools(),
-        ], allowAutonomous: true);
+        $changes = ['allowed_execute_tools' => $this->defaultExecuteTools()];
+
+        // Picking a goal must not take someone out of Copilot without them asking.
+        if (! $this->holdsForApproval($user, $organizationId)) {
+            $changes['autonomy_level'] = AiAutonomyLevel::Autopilot->value;
+        }
+
+        return $this->updateForUser($user, $organizationId, $changes, allowAutonomous: true);
     }
 
     public function enableUnlessUserOptedOut(User $user, int $organizationId): AiEmployeeSetting

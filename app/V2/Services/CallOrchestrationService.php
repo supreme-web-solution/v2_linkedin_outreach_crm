@@ -100,6 +100,31 @@ class CallOrchestrationService
         return $settings;
     }
 
+    /** Whether an AI reply to this prospect may go out without the user pressing Send. */
+    public function mayAutoSend(V2Call $call, User $user): bool
+    {
+        return ($this->settingsForCall($call, $user)['auto_send_suggestions'] ?? false) === true
+            && ! app(\App\V2\Ai\Services\AiEmployeeSettingsService::class)
+                ->holdsForApproval($user, (int) $call->organization_id);
+    }
+
+    /**
+     * Keeps a drafted reply out of the scheduled sender until the user sends or schedules it.
+     *
+     * @return array<string, mixed>
+     */
+    public function approvalMeta(V2Call $call, bool $awaiting): array
+    {
+        $meta = is_array($call->meta) ? $call->meta : [];
+        if ($awaiting) {
+            $meta['awaiting_approval'] = true;
+        } else {
+            unset($meta['awaiting_approval']);
+        }
+
+        return $meta;
+    }
+
     public function setAutoSendSuggestions(V2Call $call, bool $enabled): V2Call
     {
         $meta = is_array($call->meta) ? $call->meta : [];
@@ -747,11 +772,14 @@ class CallOrchestrationService
         $existing = is_array($call->ai_analysis) ? $call->ai_analysis : [];
         $existing[] = $analysis;
 
+        $autoSend = $this->mayAutoSend($call, $user);
+
         $call->forceFill([
             'ai_analysis' => $existing,
             'pending_message' => $reply,
-            'scheduled_send_at' => now()->addMinutes(5),
+            'scheduled_send_at' => $autoSend ? now()->addMinutes(5) : null,
             'status' => $stage,
+            'meta' => $this->approvalMeta($call, ! $autoSend),
         ])->save();
 
         return [
@@ -805,10 +833,7 @@ class CallOrchestrationService
         $reply = $this->buildSuggestedReply($analysis, $settings, $leadName, $call, $user);
         $stage = $this->stageFromAnalysis($analysis);
 
-        $scheduledSendAt = now()->addMinutes(5);
-        if (($settings['auto_send_suggestions'] ?? false) === true) {
-            $scheduledSendAt = now();
-        }
+        $autoSend = $this->mayAutoSend($call, $user);
 
         $existing = is_array($call->ai_analysis) ? $call->ai_analysis : [];
         $existing[] = $analysis;
@@ -816,11 +841,12 @@ class CallOrchestrationService
         $call->forceFill([
             'ai_analysis' => $existing,
             'pending_message' => $reply,
-            'scheduled_send_at' => $scheduledSendAt,
+            'scheduled_send_at' => $autoSend ? now() : null,
             'status' => $stage,
+            'meta' => $this->approvalMeta($call, ! $autoSend),
         ])->save();
 
-        if ($stage !== 'lost' && !in_array($analysis['current_intent'] ?? '', ['not_interested'], true)) {
+        if ($autoSend && $stage !== 'lost' && !in_array($analysis['current_intent'] ?? '', ['not_interested'], true)) {
             $hasPendingReminder = V2Reminder::query()
                 ->where('call_id', $call->id)
                 ->where('status', 'pending')
@@ -836,7 +862,7 @@ class CallOrchestrationService
             }
         }
 
-        if (($settings['auto_send_suggestions'] ?? false) === true && $call->conversation_id) {
+        if ($autoSend && $call->conversation_id) {
             $this->sendPendingMessage($call->fresh());
         }
 
@@ -1220,6 +1246,7 @@ class CallOrchestrationService
         $this->appendConversation($call, 'user', $text);
 
         $call->forceFill([
+            'meta' => $this->approvalMeta($call, false),
             'pending_message' => null,
             'scheduled_send_at' => null,
             'status' => $this->pipelineStage($call->status) === 'engaged' ? 'scheduling' : $call->status,
@@ -1372,6 +1399,8 @@ class CallOrchestrationService
         V2Call::query()
             ->whereNotNull('pending_message')
             ->whereNotNull('conversation_id')
+            // Held drafts must not use up the batch below.
+            ->whereNull('meta->awaiting_approval')
             ->whereIn('status', ['pending', 'engaged', 'scheduling', 'in_progress'])
             ->where(function ($query) {
                 $query->whereNull('scheduled_send_at')
@@ -1391,6 +1420,16 @@ class CallOrchestrationService
             ->limit(50)
             ->get()
             ->each(function (V2Reminder $reminder) use (&$remindersSent) {
+                // Follow-ups to a chat reply are AI replies too, so they need the same permission.
+                $call = $reminder->call;
+                if (($reminder->meta['reason'] ?? '') === 'inbound_reply'
+                    && $call && ($user = User::query()->find($call->user_id))
+                    && ! $this->mayAutoSend($call, $user)) {
+                    $reminder->forceFill(['status' => 'skipped'])->save();
+
+                    return;
+                }
+
                 if ($this->sendReminder($reminder)) {
                     $remindersSent++;
                 } elseif (

@@ -265,6 +265,8 @@ class CallController extends Controller
         $call->forceFill([
             'pending_message' => $data['pending_message'],
             'scheduled_send_at' => $data['scheduled_send_at'] ?? null,
+            // Queueing a message here is the user's approval.
+            'meta' => app(\App\V2\Services\CallOrchestrationService::class)->approvalMeta($call, false),
         ])->save();
 
         return response()->json(['data' => $call]);

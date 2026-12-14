@@ -61,6 +61,11 @@ class AutoResponseService
             return false;
         }
 
+        $user = User::query()->find($userId);
+        if ($user && app(\App\V2\Ai\Services\AiEmployeeSettingsService::class)->holdsForApproval($user, $organizationId)) {
+            return false;
+        }
+
         $rule = $this->matchRule($userId, $organizationId, $inboundBody, (string) $conversation->provider);
         if (!$rule) {
             return false;

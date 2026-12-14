@@ -51,7 +51,7 @@ const autonomyOptions = computed(() => {
         {
             value: 1,
             label: 'Copilot',
-            description: 'Soci recommends only — you run everything in the app.',
+            description: 'Soci recommends only — you run everything in the app. No automatic replies.',
         },
         {
             value: 2,

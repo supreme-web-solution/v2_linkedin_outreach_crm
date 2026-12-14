@@ -543,6 +543,11 @@ class CallsWebController extends Controller
             'prospect_name' => $data['prospect_name'] ?? null,
         ], fn ($v) => $v !== null);
 
+        // Choosing a send time is the user's approval.
+        if (isset($updates['scheduled_send_at'])) {
+            $updates['meta'] = $this->orchestration->approvalMeta($call, false);
+        }
+
         if ($updates !== []) {
             $call->forceFill($updates)->save();
         }

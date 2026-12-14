@@ -910,7 +910,10 @@ watch(open, (v) => {
                         v-if="status.workspace_configured"
                         class="rounded-xl border border-blue-200 bg-blue-50/80 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100"
                     >
-                        Workspace ready — **{{ autonomyLabel }}** mode with inbox reply + nurture auto-actions enabled.
+                        <template v-if="autonomyLabel === 'Copilot'">
+                            Workspace ready — <strong>Copilot</strong> mode. Replies are drafted for you; none are sent until you send them.
+                        </template>
+                        <template v-else>Workspace ready — <strong>{{ autonomyLabel }}</strong> mode.</template>
                     </div>
                     <div class="flex items-center justify-between gap-2">
                         <p class="text-xs font-medium tracking-wide text-muted-foreground uppercase">

@@ -241,7 +241,8 @@ class UnifiedInboxReplyService
 
         $autoReplySent = false;
 
-        if ($this->channelSettings->autoReplyEnabled($campaign, (string) $conversation->provider)) {
+        if ($this->channelSettings->autoReplyEnabled($campaign, (string) $conversation->provider)
+            && ! app(\App\V2\Ai\Services\AiEmployeeSettingsService::class)->holdsForApproval($user, $organizationId)) {
             $aiContext = $this->channelSettings->aiContextFor($campaign, (string) $conversation->provider);
             if ($aiContext !== '' && $this->openai->isConfigured()) {
                 $generated = $this->generateAiReply($conversation, $inboundBody, $aiContext, $user, $lead, $campaign);
