@@ -42,6 +42,7 @@ export { default as PlayCircle } from '@lucide/vue/dist/esm/icons/circle-play.mj
 export { default as CircleStop } from '@lucide/vue/dist/esm/icons/circle-stop.mjs';
 export { default as XCircle } from '@lucide/vue/dist/esm/icons/circle-x.mjs';
 export { default as Circle } from '@lucide/vue/dist/esm/icons/circle.mjs';
+export { default as ClipboardCopy } from '@lucide/vue/dist/esm/icons/clipboard-copy.mjs';
 export { default as Clock } from '@lucide/vue/dist/esm/icons/clock.mjs';
 export { default as Coins } from '@lucide/vue/dist/esm/icons/coins.mjs';
 export { default as Copy } from '@lucide/vue/dist/esm/icons/copy.mjs';

@@ -394,6 +394,14 @@ function removeEsp(id: number, provider: string) {
                                 Instagram is strict. On the login screen, choose the country you actually use.
                                 After connect we wait several hours, then send DMs slowly so the account does not look automated.
                             </p>
+                            <p
+                                v-if="ch.channel === 'telegram' && !ch.connected"
+                                class="mt-2 text-[11px] leading-snug text-muted-foreground"
+                            >
+                                Have your phone ready. In the Telegram app, open Settings → Devices → Link Desktop Device and scan the
+                                code on the sign-in screen (your phone camera will not work). Each code lasts about a minute; if it
+                                times out, start again for a new one.
+                            </p>
                         </div>
                     </div>
                 </div>
