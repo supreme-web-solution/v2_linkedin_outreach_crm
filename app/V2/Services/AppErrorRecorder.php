@@ -378,7 +378,7 @@ class AppErrorRecorder
         ], $text);
     }
 
-    private static function serviceName(string $host): string
+    public static function serviceName(string $host): string
     {
         foreach (self::SERVICES as $ending => $name) {
             if ($host === $ending || str_ends_with($host, '.'.$ending)) {

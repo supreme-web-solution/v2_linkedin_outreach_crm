@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\V2\Services\AppErrorRecorder;
+use App\V2\Services\ProviderHealth;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\ResponseReceived;
 use Illuminate\Log\Events\MessageLogged;
@@ -81,6 +82,10 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(ResponseReceived::class, [AppErrorRecorder::class, 'fromResponse']);
         Event::listen(ConnectionFailed::class, [AppErrorRecorder::class, 'fromConnectionFailure']);
         Event::listen(MessageLogged::class, [AppErrorRecorder::class, 'fromLog']);
+
+        // Tells admins when a service we pay for is out of credits, blocked or down.
+        Event::listen(ResponseReceived::class, [ProviderHealth::class, 'fromResponse']);
+        Event::listen(ConnectionFailed::class, [ProviderHealth::class, 'fromConnectionFailure']);
 
         // So the log can say which background task hit an error.
         Queue::before(fn (JobProcessing $event) => AppErrorRecorder::setBackgroundTask($event->job->resolveName()));

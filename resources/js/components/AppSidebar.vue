@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import {
+    Activity,
     AlertTriangle,
     BookOpen,
     Briefcase,
@@ -189,6 +190,7 @@ const adminNavItems = computed<NavItem[]>(() => {
             title: 'Errors',
             icon: AlertTriangle,
             children: [
+                { title: 'Provider health', href: '/admin/provider-health', icon: Activity },
                 { title: 'Error log', href: '/admin/error-log', icon: FileText },
                 { title: 'Soci errors', href: '/admin/ai-errors', icon: Bot },
                 { title: 'Webhook events', href: '/admin/webhook-events', icon: FileText },

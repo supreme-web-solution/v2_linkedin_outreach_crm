@@ -6,6 +6,7 @@ use App\Http\Controllers\Web\AdminAiCallingSettingsWebController;
 use App\Http\Controllers\Web\AdminAiErrorLogsWebController;
 use App\Http\Controllers\Web\AdminDomainsWebController;
 use App\Http\Controllers\Web\AdminErrorLogWebController;
+use App\Http\Controllers\Web\AdminProviderHealthWebController;
 use App\Http\Controllers\Web\AdminUsersWebController;
 use App\Http\Controllers\Web\AdminWebhookEventsWebController;
 use App\Http\Controllers\Web\FeatureRequestWebController;
@@ -54,6 +55,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('ai-errors', [AdminAiErrorLogsWebController::class, 'index'])->name('admin.ai-errors');
         Route::get('error-log', [AdminErrorLogWebController::class, 'index'])->name('admin.error-log');
+        Route::get('provider-health', [AdminProviderHealthWebController::class, 'index'])->name('admin.provider-health');
+        Route::post('provider-health/{id}/resolve', [AdminProviderHealthWebController::class, 'resolve'])->whereNumber('id')->name('admin.provider-health.resolve');
         Route::get('webhook-events', [AdminWebhookEventsWebController::class, 'index'])->name('admin.webhook-events');
         Route::delete('error-log', [AdminErrorLogWebController::class, 'destroy'])->name('admin.error-log.clear');
     });
