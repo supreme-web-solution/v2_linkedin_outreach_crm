@@ -179,7 +179,7 @@ class FetchSnEmailBatchJob implements ShouldQueue
                 continue;
             }
 
-            if (! $result->isSoftTimeout()) {
+            if ($result->countsTowardAllowance()) {
                 $user->increment('daily_profile_email_scraping_count');
                 $user->refresh();
             }

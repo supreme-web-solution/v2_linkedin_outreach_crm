@@ -880,7 +880,7 @@ class LeadsWebController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Failed to enrich: '.$th->getMessage()], 500);
         }
 
-        if (! $result->isSoftTimeout()) {
+        if ($result->countsTowardAllowance()) {
             $user->increment('daily_profile_email_scraping_count');
         }
         $lead->refresh();

@@ -37,6 +37,16 @@ class LeadEnrichmentResult
     }
 
     /**
+     * Only a lookup that really ran uses up the daily allowance. A search that never started
+     * (account signed out, no search credits, no profile to start from) or one that timed out
+     * and will be retried is free, even though it found nothing.
+     */
+    public function countsTowardAllowance(): bool
+    {
+        return ! $this->isSoftTimeout() && ($this->emailLookupAttempted || $this->phoneLookupAttempted);
+    }
+
+    /**
      * @param  array<int, string>  $sources
      */
     public function withSources(array $sources): self
