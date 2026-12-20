@@ -70,4 +70,18 @@ class AdminProviderHealthWebController extends Controller
 
         return back()->with('success', "{$incident->service}: marked as fixed.");
     }
+
+    public function resolveAll(): RedirectResponse
+    {
+        ProviderIncident::query()->open()->get()->each(fn (ProviderIncident $i) => ProviderHealth::resolve($i));
+
+        return back()->with('success', 'All problems marked as fixed. They come back if a service fails again.');
+    }
+
+    public function clearHistory(): RedirectResponse
+    {
+        ProviderIncident::query()->where('status', ProviderIncident::RESOLVED)->delete();
+
+        return back()->with('success', 'Fixed problems cleared.');
+    }
 }

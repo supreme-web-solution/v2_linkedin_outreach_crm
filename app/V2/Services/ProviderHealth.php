@@ -130,6 +130,11 @@ class ProviderHealth
         }
 
         if ($status === 429) {
+            // Limits on one customer's connected account (LinkedIn's daily caps) are theirs alone.
+            if (str_contains($path, '/acc_')) {
+                return null;
+            }
+
             return self::retryDelaySeconds($body, $retryAfter) >= 60 ? self::RATE_LIMITED : null;
         }
 

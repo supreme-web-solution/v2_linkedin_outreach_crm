@@ -56,6 +56,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('ai-errors', [AdminAiErrorLogsWebController::class, 'index'])->name('admin.ai-errors');
         Route::get('error-log', [AdminErrorLogWebController::class, 'index'])->name('admin.error-log');
         Route::get('provider-health', [AdminProviderHealthWebController::class, 'index'])->name('admin.provider-health');
+        Route::post('provider-health/resolve-all', [AdminProviderHealthWebController::class, 'resolveAll'])->name('admin.provider-health.resolve-all');
+        Route::delete('provider-health/history', [AdminProviderHealthWebController::class, 'clearHistory'])->name('admin.provider-health.clear-history');
         Route::post('provider-health/{id}/resolve', [AdminProviderHealthWebController::class, 'resolve'])->whereNumber('id')->name('admin.provider-health.resolve');
         Route::get('webhook-events', [AdminWebhookEventsWebController::class, 'index'])->name('admin.webhook-events');
         Route::delete('error-log', [AdminErrorLogWebController::class, 'destroy'])->name('admin.error-log.clear');

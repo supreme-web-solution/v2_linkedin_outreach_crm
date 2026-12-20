@@ -52,6 +52,16 @@ function markFixed(incident: Incident) {
     router.post(`/admin/provider-health/${incident.id}/resolve`, {}, { preserveScroll: true });
 }
 
+function markAllFixed() {
+    if (!confirm('Mark every open problem as fixed? They come back if a service fails again.')) return;
+    router.post('/admin/provider-health/resolve-all', {}, { preserveScroll: true });
+}
+
+function clearHistory() {
+    if (!confirm('Delete the list of fixed problems? This cannot be undone.')) return;
+    router.delete('/admin/provider-health/history', { preserveScroll: true });
+}
+
 function facts(row: Incident): [string, string | number | null][] {
     return (
         [
@@ -126,7 +136,10 @@ function facts(row: Incident): [string, string | number | null][] {
         </div>
 
         <section v-if="open.length">
-            <h2 class="mb-2 text-sm font-semibold">Open problems</h2>
+            <div class="mb-2 flex items-center justify-between gap-3">
+                <h2 class="text-sm font-semibold">Open problems</h2>
+                <Button type="button" variant="outline" size="sm" @click="markAllFixed">Clear all</Button>
+            </div>
             <ul class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-sm">
                 <li v-for="row in open" :key="row.id">
                     <div class="flex items-start gap-3 px-4 py-3 text-sm">
@@ -162,7 +175,10 @@ function facts(row: Incident): [string, string | number | null][] {
         </section>
 
         <section v-if="recent.length">
-            <h2 class="mb-2 text-sm font-semibold">Fixed in the last 14 days</h2>
+            <div class="mb-2 flex items-center justify-between gap-3">
+                <h2 class="text-sm font-semibold">Fixed in the last 14 days</h2>
+                <Button type="button" variant="outline" size="sm" @click="clearHistory">Clear history</Button>
+            </div>
             <ul class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-sm">
                 <li v-for="row in recent" :key="row.id" class="grid gap-x-4 gap-y-1 px-4 py-3 text-sm md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_auto]">
                     <span class="min-w-0">

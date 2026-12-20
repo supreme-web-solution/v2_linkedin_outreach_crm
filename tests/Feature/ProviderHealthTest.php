@@ -73,7 +73,11 @@ class ProviderHealthTest extends TestCase
             'api.hubapi.com/*' => Http::response(['message' => 'bad key'], 401),
         ]);
 
+        // A limit on one customer's connected account is theirs alone.
         Http::get('https://api.unipile.com/v2/acc_1/users/y');
+        $this->assertSame(0, ProviderIncident::query()->count());
+
+        Http::get('https://api.unipile.com/v2/accounts');
         Http::get('https://api.hubapi.com/crm');
 
         $incident = ProviderIncident::query()->sole();
@@ -95,5 +99,23 @@ class ProviderHealthTest extends TestCase
         $this->actingAs($admin)->post("/admin/provider-health/{$incident->id}/resolve")->assertRedirect();
 
         $this->assertSame('resolved', $incident->fresh()->status);
+    }
+
+    public function test_admins_can_clear_all_open_problems_and_the_history(): void
+    {
+        foreach (['FullEnrich', 'Unipile'] as $service) {
+            ProviderIncident::create([
+                'service' => $service, 'kind' => 'out_of_credits', 'status' => 'open', 'message' => 'x',
+                'occurrences' => 1, 'first_seen_at' => now(), 'last_seen_at' => now(),
+            ]);
+        }
+        $admin = User::factory()->create(['is_platform_admin' => true]);
+
+        $this->actingAs($admin)->post('/admin/provider-health/resolve-all')->assertRedirect();
+        $this->assertSame(0, ProviderIncident::query()->open()->count());
+        $this->assertSame(2, ProviderIncident::query()->count());
+
+        $this->actingAs($admin)->delete('/admin/provider-health/history')->assertRedirect();
+        $this->assertSame(0, ProviderIncident::query()->count());
     }
 }
