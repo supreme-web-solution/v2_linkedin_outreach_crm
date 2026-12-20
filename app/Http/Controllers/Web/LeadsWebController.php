@@ -920,6 +920,14 @@ class LeadsWebController extends Controller
             ]);
         }
 
+        if ($result->searchUnavailable) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'The contact search is temporarily unavailable, so nothing was looked up. This did not use your daily allowance. Please try again later.',
+                'unavailable' => true,
+            ], 503);
+        }
+
         return response()->json([
             'status' => 'success',
             'message' => 'Enrichment complete. No work email or phone was found for this profile.',

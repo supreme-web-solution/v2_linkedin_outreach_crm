@@ -43,6 +43,16 @@ class LeadEnrichmentService
 
         if ($this->fullEnrich->isConfigured() && $stillNeeds->needsExternalEnrichment()) {
             $result = $result->merge($this->fullEnrich->enrich($stillNeeds));
+
+            // The wider search was refused for lack of credits, and the LinkedIn profile gave nothing.
+            // Reading the profile alone is not a finished search, so do not report "not found",
+            // do not use up the daily allowance, and leave the person open for a later try.
+            if ($this->fullEnrich->creditsExhausted() && ! $result->hasAnyContact()) {
+                return new LeadEnrichmentResult(
+                    sources: $result->sources,
+                    searchUnavailable: true,
+                );
+            }
         }
 
         return $this->finalizeEnrichmentResult($input, $result);

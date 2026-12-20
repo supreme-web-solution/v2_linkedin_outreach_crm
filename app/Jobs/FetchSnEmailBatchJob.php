@@ -183,6 +183,17 @@ class FetchSnEmailBatchJob implements ShouldQueue
                 $user->increment('daily_profile_email_scraping_count');
                 $user->refresh();
             }
+
+            // The search provider cannot run right now: stop instead of reading every remaining
+            // profile for nothing, and leave the rest open to try again later.
+            if ($result->searchUnavailable) {
+                SnLead::query()
+                    ->whereIn('id', $leads->slice($index + 1)->pluck('id'))
+                    ->whereIn('email_fetch_status', ['pending', 'processing'])
+                    ->update(['email_fetch_status' => null, 'email_fetch_attempted_at' => null]);
+                Log::warning('[FetchSnEmailBatchJob] contact search unavailable — batch stopped', ['user_id' => $this->userId]);
+                break;
+            }
         }
 
         if ($remainingIds !== []) {

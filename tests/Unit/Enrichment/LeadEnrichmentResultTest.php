@@ -32,4 +32,18 @@ class LeadEnrichmentResultTest extends TestCase
 
         $this->assertTrue($result->countsTowardAllowance());
     }
+
+    public function test_a_search_that_could_not_run_is_free_even_if_the_profile_was_read(): void
+    {
+        $result = new LeadEnrichmentResult(emailLookupAttempted: true, phoneLookupAttempted: true, searchUnavailable: true);
+
+        $this->assertFalse($result->countsTowardAllowance());
+    }
+
+    public function test_unavailable_flag_is_dropped_once_a_contact_is_found(): void
+    {
+        $merged = (new LeadEnrichmentResult(searchUnavailable: true))->merge(new LeadEnrichmentResult(email: 'a@b.com'));
+
+        $this->assertFalse($merged->searchUnavailable);
+    }
 }

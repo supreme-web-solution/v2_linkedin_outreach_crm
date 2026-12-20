@@ -17,6 +17,9 @@ class LeadEnrichmentResult
         public readonly bool $phoneLookupAttempted = false,
         public readonly array $sources = [],
         public readonly bool $timedOut = false,
+        // The contact search could not run (our search provider is out of credits). Nothing was
+        // looked up, so the person stays open to try again and the daily allowance is not used.
+        public readonly bool $searchUnavailable = false,
     ) {}
 
     public function hasAnyContact(): bool
@@ -43,7 +46,9 @@ class LeadEnrichmentResult
      */
     public function countsTowardAllowance(): bool
     {
-        return ! $this->isSoftTimeout() && ($this->emailLookupAttempted || $this->phoneLookupAttempted);
+        return ! $this->searchUnavailable
+            && ! $this->isSoftTimeout()
+            && ($this->emailLookupAttempted || $this->phoneLookupAttempted);
     }
 
     /**
@@ -61,6 +66,7 @@ class LeadEnrichmentResult
             phoneLookupAttempted: $this->phoneLookupAttempted,
             sources: array_values(array_unique([...$this->sources, ...$sources])),
             timedOut: $this->timedOut,
+            searchUnavailable: $this->searchUnavailable,
         );
     }
 
@@ -80,6 +86,7 @@ class LeadEnrichmentResult
             sources: array_values(array_unique([...$this->sources, ...$other->sources])),
             // Timeout only sticks if we still have no usable contact.
             timedOut: ($this->timedOut || $other->timedOut) && ($email ?? '') === '' && ($phone ?? '') === '',
+            searchUnavailable: ($this->searchUnavailable || $other->searchUnavailable) && ($email ?? '') === '' && ($phone ?? '') === '',
         );
     }
 }

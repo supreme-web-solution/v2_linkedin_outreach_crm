@@ -150,6 +150,17 @@ class FetchAudienceEmailBatchJob implements ShouldQueue
                 $user->increment('daily_profile_email_scraping_count');
                 $user->refresh();
             }
+
+            // The search provider cannot run right now: stop instead of reading every remaining
+            // profile for nothing, and leave the rest open to try again later.
+            if ($result->searchUnavailable) {
+                AudienceList::query()
+                    ->whereIn('id', $items->slice($index + 1)->pluck('id'))
+                    ->whereIn('email_fetch_status', ['pending', 'processing'])
+                    ->update(['email_fetch_status' => null, 'email_fetch_attempted_at' => null]);
+                Log::warning('[FetchAudienceEmailBatchJob] contact search unavailable — batch stopped', ['user_id' => $this->userId]);
+                break;
+            }
         }
 
         if ($remainingIds !== []) {
